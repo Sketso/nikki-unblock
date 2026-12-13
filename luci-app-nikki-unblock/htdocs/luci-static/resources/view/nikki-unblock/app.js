@@ -32,6 +32,7 @@ return view.extend({
 		triedRefresh = false;
 		currentFrame = E('iframe', {
 			'src': '/cgi-bin/nikki-unblock?luci_sid=' + encodeURIComponent(L.env.sessionid || ''),
+			'title': 'Nipret',
 			'style': 'width:100%;min-height:82vh;border:0;background:transparent;'
 		});
 		return currentFrame;

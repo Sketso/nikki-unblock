@@ -4,26 +4,32 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nipret</title>
-<link rel="stylesheet" href="/nikki-unblock/app.css?v=@VER@">
+<link rel="stylesheet" href="/nikki-unblock/app.css?v=@VER@-astra1">
 </head>
-<body>
-  <div class="overlay" id="overlay" hidden>
+<body class="starting">
+<script>
+if (new URLSearchParams(location.search).get("page") === "unblock") document.body.classList.add("kiosk");
+else if (window.self !== window.top) document.body.classList.add("embedded");
+</script>
+  <div class="overlay" id="overlay" role="status" hidden>
     <div class="ovbox"><div class="spinner"></div><div class="ovtext" id="overlayText"></div></div>
   </div>
-  <div class="toast" id="toast" hidden>
+  <div class="toast" id="toast" role="status" hidden>
     <span class="toast-ic" id="toastIc"></span><span id="toastTxt"></span><span class="toast-dots" id="toastDots"></span>
   </div>
   <div id="kioskHead" hidden>
     <div class="kiosk-bar">
-      <h2 data-i18n="kioskTitle"></h2>
+      <h1 data-i18n="kioskTitle"></h1>
       <span class="lang"><a data-lang="ru">RU</a> · <a data-lang="en">EN</a></span>
     </div>
-    <div class="hint" data-i18n="kioskHint"></div>
+    <div class="hint" id="instructions" data-i18n="kioskHint"></div>
+    <label for="domain" data-i18n="siteLabel"></label>
+    <div id="siteResult" role="status" aria-atomic="true"></div>
     <div class="kiosk-tools">
       <button type="button" class="ghost" id="kioskCopy" data-i18n="kioskCopy"></button>
-      <span class="kiosk-nikkiwarn" id="kioskNikkiWarn" hidden data-i18n="kioskNoNikki"></span>
     </div>
   </div>
+  <details id="extras" hidden><summary data-i18n="extras"></summary></details>
   <h1><span data-i18n="h1"></span>
     <span class="hdr-tools">
       <span class="undo-wrap" id="undoWrap" hidden>
@@ -34,12 +40,14 @@
       <span class="lang"><a data-lang="ru">RU</a> · <a data-lang="en">EN</a></span>
     </span></h1>
   <div class="banner" id="guard" hidden></div>
-  <div class="tabs tabs-top">
-    <button class="tab-top active" data-engine="nikki" data-i18n="engNikki"></button>
-    <button class="tab-top" data-engine="zapret2" data-i18n="engZapret2"></button>
-    <button class="tab-top" data-engine="common" data-i18n="engCommon"></button>
-  </div>
-  <div class="hint engine-hint" id="engineHint"></div>
+  <nav class="engines">
+    <div class="tabs tabs-top">
+      <button class="tab-top active" data-engine="nikki" data-i18n="engNikki"></button>
+      <button class="tab-top" data-engine="zapret2" data-i18n="engZapret2"></button>
+      <button class="tab-top" data-engine="common" data-i18n="engCommon"></button>
+    </div>
+    <div class="hint engine-hint" id="engineHint"></div>
+  </nav>
   <div class="tabs tabs-sub">
     <button class="tab active" data-view="domains" data-engine="nikki" data-i18n="tabDomains"></button>
     <button class="tab adv" data-view="ips" data-engine="nikki" data-i18n="tabIps"></button>
@@ -66,7 +74,7 @@
             <option value="GEOIP">GEOIP</option>
             <option value="IP-CIDR">IP-CIDR</option>
           </select>
-          <input id="domain" placeholder="example.com" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required>
+          <input id="domain" aria-label="Domain" placeholder="example.com" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required>
           <select id="rnode" class="adv" data-i18n-title="nAction">
             <option value="UNBLOCK" data-i18n="nProxy"></option>
             <option value="DIRECT" data-i18n="nDirect"></option>
@@ -523,6 +531,6 @@
     </div>
   </div>
 
-<script src="/nikki-unblock/app.js?v=@VER@"></script>
+<script src="/nikki-unblock/app.js?v=@VER@-astra1"></script>
 </body>
 </html>

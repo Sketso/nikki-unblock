@@ -3828,14 +3828,14 @@ auth_login_page() {
 	cat <<'LOGIN_EOF'
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nipret</title>
-<style>body{font-family:system-ui,sans-serif;max-width:20rem;margin:16vh auto;padding:0 1rem;text-align:center}
+<style>body{font-family:system-ui,sans-serif;max-width:20rem;margin:12vh auto;padding:2rem 1rem;border-top:5px solid #08766b;background:#eff8f6;color:#17364a;text-align:center}
 input{width:100%;font-size:1.3rem;text-align:center;letter-spacing:.25em;padding:.6rem;margin:.9rem 0;border:1px solid #8886;border-radius:8px;background:#8881;color:inherit;box-sizing:border-box}
-button{width:100%;padding:.7rem;font-size:1rem;border:0;border-radius:8px;background:#2563eb;color:#fff;cursor:pointer}
+button{width:100%;padding:.7rem;font-size:1rem;border:0;border-radius:8px;background:#07695e;color:#fff;cursor:pointer}
 .m{color:#dc2626;font-size:.85rem;min-height:1.2em;margin-top:.4rem}
 @media(prefers-color-scheme:dark){body{background:#111;color:#eee}}</style>
 <h2>Nipret</h2><p>Введите PIN · Enter PIN</p>
-<form id="f"><input id="pin" type="password" inputmode="numeric" autocomplete="off" autofocus>
-<button type="submit">OK</button><div class="m" id="m"></div></form>
+<form id="f"><input id="pin" aria-label="PIN" type="password" inputmode="numeric" autocomplete="off" autofocus>
+<button type="submit">OK</button><div class="m" role="alert" id="m"></div></form>
 <script>
 if(window.top!==window.self){
 /* Embedded in LuCI (iframe): the parent view holds a LIVE ubus session id, refreshed on every one of

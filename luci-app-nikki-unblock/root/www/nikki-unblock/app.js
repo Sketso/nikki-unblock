@@ -14,7 +14,9 @@ const I18N = {
     h1: "Nipret · VPN + обход DPI",
     engNikki: "VPN (Nikki)", engZapret2: "Обход DPI (Zapret2)", engCommon: "Общее",
     modeSimple: "Простой", modeAdvanced: "Расширенный",
-    kioskTitle: "Разблокировать сайт", kioskHint: "Впиши адрес сайта, который не открывается, и нажми «Добавить» — он пойдёт через VPN. Ниже можно развернуть список добавленных и готовые наборы (YouTube, Instagram и др.). Страница доступна с любого устройства в домашней сети.",
+    kioskTitle: "Разблокировать сайт", kioskHint: "Вставьте ссылку на сайт и нажмите «Добавить». Сохранится только адрес сайта.",
+    siteLabel: "Адрес сайта", extras: "Добавленные сайты и готовые наборы", invalidSite: "Проверьте адрес. Например, example.com", savingSite: "Добавляем сайт…",
+    savedSite: "Сайт добавлен. Откройте его заново.", knownSite: "Уже в списке. Повторно добавлять не нужно.", failedSite: "Не удалось добавить сайт. Проверьте адрес и повторите попытку.", offlineSite: "Нет ответа от роутера. Проверьте подключение и обновите страницу.",
     kioskCopy: "Скопировать ссылку на страницу", kioskCopied: "Ссылка скопирована", kioskNoNikki: "VPN (nikki) не установлен — разблокировка через VPN недоступна.",
     secTitle: "Безопасность", secHint: "Закрыть панель и страницу /unblock PIN-кодом. Даёшь семье ссылку + PIN — и никто чужой из сети не меняет настройки. По умолчанию выключено. Хранится только хэш PIN. Забыл PIN? Открой панель через LuCI роутера (Службы → Nipret) — там ты уже вошёл как админ, PIN не спросят, и его можно сменить или выключить прямо здесь. Важно: по обычному http (без https) PIN защищает от случайных/гостей, но не от того, кто целенаправленно перехватывает трафик в сети.",
     secRequire: "Требовать PIN", secPinPh: "PIN (мин. 4 символа)", secPinChange: "Новый PIN (чтобы сменить)",
@@ -335,7 +337,9 @@ const I18N = {
     h1: "Nipret · VPN + DPI-bypass",
     engNikki: "VPN (Nikki)", engZapret2: "DPI bypass (Zapret2)", engCommon: "General",
     modeSimple: "Simple", modeAdvanced: "Advanced",
-    kioskTitle: "Unblock a site", kioskHint: "Type the address of a site that won't open and hit “Add” — it will go through the VPN. Below you can expand the added list and ready-made bundles (YouTube, Instagram, etc.). This page works from any device on the home network.",
+    kioskTitle: "Unblock a site", kioskHint: "Paste a link and press Add. Only the site address will be saved.",
+    siteLabel: "Website address", extras: "Saved sites and bundles", invalidSite: "Check the address. Try example.com", savingSite: "Adding site…",
+    savedSite: "Site added. Open it again.", knownSite: "Already listed. No need to add it again.", failedSite: "Could not add site. Check the address and try again.", offlineSite: "Router unavailable. Check your connection and reload.",
     kioskCopy: "Copy link to this page", kioskCopied: "Link copied", kioskNoNikki: "VPN (nikki) isn't installed — VPN unblocking is unavailable.",
     secTitle: "Security", secHint: "Lock the panel and the /unblock page behind a PIN. Hand out the link + PIN to your family so no stranger on the network changes settings. Off by default. Only a hash of the PIN is stored. Forgot the PIN? Open the panel through the router's LuCI (Services → Nipret) — you're already logged in there as admin, so no PIN is asked and you can change or turn it off right here. Note: over plain http (no https) a PIN keeps casual/guest users out, but not someone deliberately sniffing the network.",
     secRequire: "Require a PIN", secPinPh: "PIN (min. 4 chars)", secPinChange: "New PIN (to change it)",
@@ -655,16 +659,29 @@ const I18N = {
 };
 const t = k => (I18N[LANG] && I18N[LANG][k] !== undefined) ? I18N[LANG][k] : (I18N.ru[k] || k);
 
+function markChoice(selector, className, key, value){
+  document.querySelectorAll(selector).forEach(a => {
+    const active = a.dataset[key] === value;
+    a.classList.toggle(className, active);
+    a.setAttribute("aria-pressed", active);
+  });
+}
 function applyI18n(){
   document.documentElement.lang = LANG;
   document.querySelectorAll("[data-i18n]").forEach(el => el.textContent = t(el.dataset.i18n));
   document.querySelectorAll("[data-i18n-html]").forEach(el => el.innerHTML = t(el.dataset.i18nHtml));
   document.querySelectorAll("[data-i18n-title]").forEach(el => el.title = t(el.dataset.i18nTitle));
   document.querySelectorAll("[data-i18n-ph]").forEach(el => el.placeholder = t(el.dataset.i18nPh));
-  document.querySelectorAll(".lang a").forEach(a => a.classList.toggle("on", a.dataset.lang === LANG));
+  markChoice(".lang a", "on", "lang", LANG);
   $("#modeToggle").textContent = listMode ? t("showItems") : t("showList");
   $("#domain").placeholder = $("#rtype").value === "GEOSITE" ? t("phGeosite") : $("#rtype").value === "GEOIP" ? t("phGeoip") : $("#rtype").value === "IP-CIDR" ? t("phIp") : t("phDomain");
-  renderList(); renderPresets(); loadIps();
+  if (KIOSK){
+    document.title = t("kioskTitle");
+    $("#domain").placeholder = "https://example.com";
+    const result = $("#siteResult");
+    if (result.dataset.key) siteStatus(result.dataset.state, result.dataset.key, result.dataset.host);
+  }
+  renderList(); renderPresets(); if (!KIOSK) loadIps();
   renderGuard(LASTSVC);
 }
 function setLang(l){
@@ -682,7 +699,7 @@ function setMode(m){
   try { localStorage.nikkiMode = MODE; } catch(e){}
   document.body.classList.toggle("mode-advanced", MODE === "advanced");
   document.body.classList.toggle("mode-simple", MODE === "simple");
-  document.querySelectorAll(".mode a").forEach(a => a.classList.toggle("active", a.dataset.mode === MODE));
+  markChoice(".mode a", "active", "mode", MODE);
   // re-evaluate sub-tabs for the current engine so a now-hidden adv tab can't stay active
   const cur = document.querySelector(".tab-top.active");
   if (cur) selectEngine(cur.dataset.engine);
@@ -736,6 +753,8 @@ document.querySelectorAll(".tab").forEach(tb => tb.addEventListener("click", () 
   document.querySelectorAll(".tab").forEach(x => x.classList.remove("active"));
   document.querySelectorAll(".view").forEach(x => x.classList.remove("active"));
   tb.classList.add("active");
+  document.querySelectorAll(".tab, .tab-top").forEach(button =>
+    button.setAttribute("aria-pressed", button.classList.contains("active")));
   $("#view-" + tb.dataset.view).classList.add("active");
   if (tb.dataset.view === "nodes") loadNodes().then(autoPingNodes);
   else if (tb.dataset.view === "domains") presetOp.ensure();   // resume a preset spinner if one is applying
@@ -866,6 +885,11 @@ function renderList(){
       '<select class="edit" data-field="node">' + nodeOpts(x.node) + '</select>' +
       '<label class="sw"><input type="checkbox" data-act="toggle" data-idx="' + x.idx + '"' + (x.enabled === "0" ? "" : " checked") + '><span class="sl"></span></label>' +
       '<button class="ghost" data-act="del" data-idx="' + x.idx + '">✕</button>';
+    li.querySelector(".pick").ariaLabel = (LANG === "ru" ? "Выбрать " : "Select ") + x.matcher;
+    li.querySelector('[data-act="toggle"]').ariaLabel = (LANG === "ru" ? "Включить " : "Enable ") + x.matcher;
+    li.querySelector('[data-act="del"]').ariaLabel = (LANG === "ru" ? "Удалить " : "Delete ") + x.matcher;
+    li.querySelector('[data-field="type"]').ariaLabel = t("tType");
+    li.querySelector('[data-field="node"]').ariaLabel = t("nAction");
     li.dataset.idx = x.idx;
     li.querySelector('[data-field="type"]').value = x.type;
     li.querySelector('[data-field="node"]').value = x.node;
@@ -1067,6 +1091,7 @@ $("#rtype").addEventListener("change", () => {
 });
 $("#addForm").addEventListener("submit", async e => {
   e.preventDefault();
+  if (KIOSK) return submitSite();
   const d = $("#domain").value.trim(); if (!d) return;
   const type = $("#rtype").value, node = $("#rnode").value;
   $("#addBtn").disabled = true;
@@ -2934,9 +2959,55 @@ async function doUninstall(){
 }
 $("#rmBtn") && $("#rmBtn").addEventListener("click", doUninstall);
 
-/* kiosk: the /unblock page reuses this whole app but strips it to the VPN "add a site" essentials.
-   Same engine/domain/preset logic, just a minimal standalone surface for non-technical users. */
-const KIOSK = /[?&]page=unblock(\b|$)/.test(location.search);
+const KIOSK = document.body.classList.contains("kiosk");
+
+function siteStatus(state, key, host = ""){
+  const result = $("#siteResult");
+  result.dataset.state = state;
+  result.dataset.key = key;
+  result.dataset.host = host;
+  result.textContent = (host ? host + " — " : "") + t(key);
+}
+
+async function submitSite(){
+  const input = $("#domain"), button = $("#addBtn");
+  if (button.disabled) return;
+  let host;
+  try {
+    const raw = input.value.trim();
+    const url = new URL(/^https?:\/\//i.test(raw) ? raw : "https://" + raw);
+    host = url.hostname.replace(/\.$/, "");
+    if (url.username || url.password || !host.includes(".") || host.length > 253 ||
+        host.split(".").some(part => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part)) ||
+        /\.\d+$/.test(host)) throw new Error();
+  } catch {
+    input.setAttribute("aria-invalid", "true");
+    input.focus();
+    return siteStatus("error", "invalidSite");
+  }
+  input.removeAttribute("aria-invalid");
+  button.disabled = input.readOnly = true;
+  siteStatus("busy", "savingSite", host);
+  const res = await api("add", { domain:host, type:"DOMAIN-SUFFIX", node:$("#rnode").value });
+  button.disabled = input.readOnly = false;
+  if (res && res.ok){
+    input.value = "";
+    siteStatus(res.dup ? "duplicate" : "success", res.dup ? "knownSite" : "savedSite", host);
+    loadDomains().catch(() => setMsg(null, t("offlineSite"), false));
+  } else siteStatus("error", res && res.error === "timeout" ? "offlineSite" : "failedSite");
+  input.focus();
+}
+
+document.querySelectorAll(".lang a, .mode a").forEach(control => {
+  control.tabIndex = 0;
+  control.setAttribute("role", "button");
+  control.onkeydown = event => {
+    if (event.key === "Enter" || event.key === " "){
+      event.preventDefault();
+      control.click();
+    }
+  };
+});
 $("#kioskCopy") && $("#kioskCopy").addEventListener("click", () => {
   const url = location.origin + "/unblock";
   // navigator.clipboard needs https; over plain-http LAN fall back to execCommand on a temp textarea
@@ -2946,29 +3017,46 @@ $("#kioskCopy") && $("#kioskCopy").addEventListener("click", () => {
   document.body.removeChild(ta);
   setMsg(null, ok ? t("kioskCopied") : url);
 });
-async function bootKiosk(){
-  document.body.classList.add("kiosk");
+function bootKiosk(configReady){
   $("#kioskHead").hidden = false;
-  if (CAPS.nikki){ selectEngine("nikki"); await Promise.allSettled([loadDomains(), loadPresets()]); }
-  else $("#kioskNikkiWarn").hidden = false;
+  $("#siteResult").before($("#addForm"));
+  $("#domain").removeAttribute("aria-label");
+  $("#domain").setAttribute("aria-describedby", "instructions siteResult");
+  $("#domain").inputMode = "url";
+  $("#extras").append($("#view-domains"));
+  $("#extras").hidden = !configReady || !CAPS.nikki;
+  if ($("#extras").hidden){
+    $("#domain").disabled = $("#addBtn").disabled = true;
+    siteStatus("error", configReady ? "kioskNoNikki" : "offlineSite");
+  } else {
+    $("#extras").addEventListener("toggle", () => {
+      if ($("#extras").open){
+        loadDomains().catch(() => setMsg(null, t("offlineSite"), false));
+        loadPresets();
+        presetOp.ensure();
+      }
+    });
+  }
   hideOverlay();
 }
 
 /* ---------- boot ---------- */
 (async () => {
   showOverlay(t("loading"));         // dim + spinner over the whole UI while it loads (~5 s cold)
-  let def = "ru";
+  let def = "ru", configReady = false;
   try { const c = await (await fetch("?api=config")).json(); def = c.lang || "ru"; EXITG = c.exit_group || "UNBLOCK";
-        CAPS = { nikki: c.nikki !== 0, zapret2: c.zapret2 !== 0 }; } catch(e){}
+        CAPS = { nikki: c.nikki !== 0, zapret2: c.zapret2 !== 0 }; configReady = true; } catch(e){}
   try { LANG = localStorage.nikkiLang || def; } catch(e){ LANG = def; }
   MODE = "simple";
   if (!KIOSK) { try { MODE = (localStorage.nikkiMode === "advanced") ? "advanced" : "simple"; } catch(e){ MODE = "simple"; } }
   document.body.classList.add(MODE === "advanced" ? "mode-advanced" : "mode-simple");
-  document.querySelectorAll(".mode a").forEach(a => a.classList.toggle("active", a.dataset.mode === MODE));
+  markChoice(".mode a", "active", "mode", MODE);
   applyI18n();
+  document.body.classList.remove("starting");
+  if (KIOSK) return bootKiosk(configReady);
   applyCaps();                       // hide the tabs/controls for whichever engine isn't installed
   setOverlay(t("loading"));
-  if (KIOSK) { await bootKiosk(); return; }
+
   // essentials first (presets is the slow fetch); drop the overlay once the Domains view is ready
   if (CAPS.nikki) await Promise.allSettled([loadDomains(), loadPresets()]);
   hideOverlay();
