@@ -88,7 +88,7 @@ In LuCI go to **System → Software**, then either:
 
 - click **“Upload Package…”** and upload the package file from the
   [**Releases page**](https://github.com/sketso/nikki-unblock/releases/latest)
-  (`luci-app-nikki-unblock.apk` on OpenWrt 25.12+, or the `.ipk` on older routers); **or**
+  (`luci-app-nikki-unblock.apk`, OpenWrt 25.12+); **or**
 - in the **“Download and install package”** field, paste this link and click **OK**:
 
   ```
@@ -174,8 +174,7 @@ browser or uploaded anywhere.
 
 On OpenWrt ≥ 25.12 the installer adds a small **signed** package repo hosted on this project's GitHub
 Pages (its key goes to `/etc/apk/keys/`, the feed to `/etc/apk/repositories.d/`), so the package shows up
-in LuCI → System → Software and `apk upgrade luci-app-nikki-unblock` works. On older OpenWrt it installs
-the `.ipk` from the latest release. It's **not** the official OpenWrt repository — nothing is submitted
+in LuCI → System → Software and `apk upgrade luci-app-nikki-unblock` works. For older, opkg-based OpenWrt, the installer is pinned to [v2.45.3](https://github.com/Sketso/nikki-unblock/releases/tag/v2.45.3), the last IPK build. Later releases are APK-only. It's **not** the official OpenWrt repository — nothing is submitted
 anywhere; it's a personal feed, like nikki's own.
 
 ### Host your own preset lists

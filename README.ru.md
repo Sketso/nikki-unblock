@@ -90,7 +90,7 @@ Nipret рассчитан на **доверенную домашнюю сеть*
 
 - нажми **«Upload Package…»** и загрузи файл пакета со
   [**страницы Releases**](https://github.com/sketso/nikki-unblock/releases/latest)
-  (`luci-app-nikki-unblock.apk` на OpenWrt 25.12+ или `.ipk` на старых роутерах); **либо**
+  (`luci-app-nikki-unblock.apk`, OpenWrt 25.12+); **либо**
 - в поле **«Download and install package»** вставь эту ссылку и нажми **OK**:
 
   ```
@@ -176,8 +176,7 @@ zapret2, тумблеры IPv6, cron-вотчдог, подписанный фи
 
 На OpenWrt ≥ 25.12 установщик добавляет небольшой **подписанный** репозиторий на GitHub Pages этого
 проекта (ключ кладётся в `/etc/apk/keys/`, фид — в `/etc/apk/repositories.d/`), поэтому пакет виден в
-LuCI → System → Software и работает `apk upgrade luci-app-nikki-unblock`. На старых OpenWrt ставится
-`.ipk` из последнего релиза. Это **не** официальный репозиторий OpenWrt — никуда ничего не подаётся, это
+LuCI → System → Software и работает `apk upgrade luci-app-nikki-unblock`. Для старых OpenWrt с opkg установщик берёт [v2.45.3](https://github.com/Sketso/nikki-unblock/releases/tag/v2.45.3), последнюю сборку IPK. Следующие релизы выходят только в APK. Это **не** официальный репозиторий OpenWrt — никуда ничего не подаётся, это
 личный фид, как и у самого nikki.
 
 ### Свой хостинг пресетов
