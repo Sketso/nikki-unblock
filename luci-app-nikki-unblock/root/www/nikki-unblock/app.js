@@ -911,7 +911,7 @@ function renderList(){
 // tag now, and counting them here inflated the set against the preset's domain list — every preset
 // that has both a list and categories (ai, Соцсети, Мессенджеры) then showed as forever partial.
 function taggedSet(id){
-  return new Set(RULES.filter(r => r.type === "DOMAIN-SUFFIX"
+  return new Set(RULES.filter(r => (r.type === "DOMAIN-SUFFIX" || (id === "youtube-app" && r.type === "DOMAIN"))
     && (" " + (r.src || "") + " ").indexOf(" " + id + " ") >= 0).map(r => r.matcher));
 }
 // on/off/partial for one facet
@@ -944,7 +944,15 @@ function presetState(p){
   if ((p.ipcidr || []).length) facets.push(facetOf(p.ipcidr, "IP-CIDR"));
   if ((p.domains || []).length) facets.push(listFacet(p));
   if (!facets.length) return { on: false, part: false };
-  if (facets.every(f => f === "on")) return { on: true, part: false };
+  if (facets.every(f => f === "on")) {
+    // A checked card would only let the user remove the preset. An owned
+    // DIRECT conflict can instead be repaired by explicitly applying it.
+    const conflict = (p.id === "youtube" || p.id === "youtube-app") && RULES.some(r =>
+      r.src === "youtube-app" && r.enabled !== "0" && r.node === "DIRECT" &&
+      (r.type === "DOMAIN" || r.type === "DOMAIN-SUFFIX") &&
+      (p.id === "youtube" || (p.domains || []).includes(r.matcher)));
+    return { on: true, part: conflict };
+  }
   if (facets.every(f => f === "off")) return { on: false, part: false };
   return { on: true, part: true };
 }

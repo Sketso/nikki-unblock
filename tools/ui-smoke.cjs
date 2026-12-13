@@ -101,6 +101,19 @@ server.listen(0,'127.0.0.1', async () => {
         if(path===luci) assert(await frame.locator('body.embedded').count());
         await frame.press('[data-mode=advanced]','Enter');
         if(path!==luci){
+          const states = await frame.evaluate(() => {
+            const saved = RULES;
+            try {
+              const app = {id:'youtube-app', domains:['youtubei.googleapis.com']};
+              const full = {id:'youtube', geosite:'youtube'};
+              const item = {type:'DOMAIN-SUFFIX', matcher:app.domains[0], node:'DIRECT', enabled:'1', src:app.id};
+              RULES = [item,{type:'GEOSITE', matcher:'youtube', node:'UNBLOCK', src:full.id}];
+              const before = [presetState(app).part, presetState(full).part];
+              item.node = 'UNBLOCK';
+              return [...before, presetState(app).part, presetState(full).part];
+            } finally { RULES = saved; }
+          });
+          assert.deepEqual(states,[true,true,false,false]);
           const order = () => frame.locator('#list li.domain-rule:visible').evaluateAll(
             rows => rows.map(row => Number(row.dataset.idx)));
           const pick = frame.locator('#list .pick[data-key="3"]');
