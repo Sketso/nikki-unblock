@@ -875,8 +875,10 @@ function renderList(){
   const checked = new Set([...ul.querySelectorAll(".pick:checked")].map(c => JSON.stringify([c.dataset.key,c.parentElement.dataset.ruleIdentity])));
   ul.innerHTML = "";
   const manual = RULES.filter(x => !presetOwned(x));
-  // newest first (rules are appended to UCI, so reverse for display; idx values are preserved)
-  [...manual].reverse().forEach(x => {
+  // Group IP addresses/subnets last in the display only. Keep UCI order and idx intact.
+  const newest = [...manual].reverse();
+  const isIp = x => /^(?:SRC-)?IP-(?:CIDR6?|SUFFIX6?)$/.test(x.type);
+  [...newest.filter(x => !isIp(x)), ...newest.filter(isIp)].forEach(x => {
     const li = document.createElement("li");
     li.className = "domain-rule" + (x.enabled === "0" ? " off" : "");
     li.dataset.ruleIdentity = JSON.stringify([x.type,x.matcher,x.node]);
