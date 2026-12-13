@@ -1706,12 +1706,24 @@ ordered_exit_names() {
 # user-ordered group of ALL exits (profile nodes by name + our nodes), type per node_mode
 # (fallback = priority/top-first, url-test = auto lowest-latency). Disabled names are dropped.
 regen_mixin() {
+	# Preserve the existing inline providers when rebuilding managed nodes.
+	local keep
+	keep=
+	if grep -q 'nipret-cnfree-' "$MIXIN_FILE" 2>/dev/null; then
+		keep=$(mktemp /tmp/nu-providers.XXXXXX) || return 1
+		yq -e 'pick(["rule-providers"]) | select(."rule-providers" != null)' "$MIXIN_FILE" > "$keep" || { rm -f "$keep"; return 1; }
+	fi
 	[ -f "$MIXIN_FILE.orig" ] || cp "$MIXIN_FILE" "$MIXIN_FILE.orig" 2>/dev/null
 	havenode=0; for f in "$NODES_DIR"/*.yaml; do [ -f "$f" ] && havenode=1; done
 	haveprov=0; for f in "$PROV_DIR"/*.yaml; do [ -f "$f" ] && haveprov=1; done
 	exits=$(ordered_exit_names)
 	# nothing to route through at all -> restore stock mixin, disable file-mixin (zero risk to nikki)
 	if [ -z "$exits" ] && [ "$haveprov" = 0 ]; then
+		if [ -n "$keep" ]; then
+			cat "$keep" > "$MIXIN_FILE"
+			rm -f "$keep"
+			return 0
+		fi
 		[ -f "$MIXIN_FILE.orig" ] && cp "$MIXIN_FILE.orig" "$MIXIN_FILE"
 		uci set nikki.mixin.mixin_file_content=0 2>/dev/null; uci commit nikki 2>/dev/null
 		return 0
@@ -1744,7 +1756,9 @@ regen_mixin() {
 			echo "    use:"
 			for f in "$PROV_DIR"/*.yaml; do [ -f "$f" ] && head -1 "$f" | sed 's/[[:space:]]*\([^:]*\):.*/      - \1/'; done
 		fi
+		[ -z "$keep" ] || cat "$keep"
 	} > "$MIXIN_FILE"
+	[ -z "$keep" ] || rm -f "$keep"
 	uci set nikki.mixin.mixin_file_content=1 2>/dev/null; uci commit nikki 2>/dev/null
 }
 

@@ -4,13 +4,19 @@ umask 077
 dir=/usr/share/nikki-unblock/cnfree
 mode=apply
 case "${1:-}" in
- ''|refresh) ;;
+ refresh) ;;
  check) mode=check ;;
  enable|disable) exec sh "$dir/schedule.sh" "$1" ;;
  *) echo 'Usage: nikki-unblock-cnfree [refresh|check|enable|disable]' >&2; exit 2 ;;
 esac
 test "$(id -u)" = 0
-test "$(awk '/^MemAvailable:/{print $2}' /proc/meminfo)" -ge 40000 || { echo 'Skipped: less than 40 MB available'; exit 0; }
+# Refuse unsupported profiles before downloading anything.
+test "$(uci -q get nikki.mixin.mixin_file_content)" = 1
+test "$(grep -c 'nipret-cnfree-' /etc/nikki/ucode/mixin.uc)" = 1
+runtime=/etc/nikki/run/config.yaml
+test "$(grep -c 'RULE-SET,nipret-cnfree-' "$runtime")" = 7
+if grep -qiE 'GEOSITE,|geosite:' "$runtime"; then exit 31; fi
+test "$(awk '/^MemAvailable:/{print $2}' /proc/meminfo)" -ge 40000 || { echo 'Skipped: less than 40 MB available' >&2; exit 1; }
 td=$(mktemp -d /tmp/nipret-cnfree-download.XXXXXX)
 trap 'rm -f "$td/geosite.dat" "$td/selected.json"; rmdir "$td" 2>/dev/null || :' EXIT
 curl -fsSL --proto '=https' --proto-redir '=https' --max-filesize 9000000 --connect-timeout 8 --max-time 45 \

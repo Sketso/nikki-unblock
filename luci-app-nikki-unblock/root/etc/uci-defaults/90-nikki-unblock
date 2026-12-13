@@ -54,6 +54,13 @@ if ! uci -q get nikki-unblock.config >/dev/null 2>&1; then
 	uci -q commit nikki-unblock
 fi
 
+# New installations have no legacy state to migrate. Keep this decision on
+# subsequent upgrades, including when a package manager preserves the config.
+if [ -z "$_nu_prev" ] && [ -z "$(uci -q get nikki-unblock.config.mig_dns_local)" ]; then
+	uci -q set nikki-unblock.config.legacy_setup=0 || exit 1
+	uci -q commit nikki-unblock || exit 1
+fi
+if [ "$(uci -q get nikki-unblock.config.legacy_setup)" != 0 ]; then
 # Drop any stale autosync cron line from the predecessor CGI (nikki-domains), if present.
 [ -f /etc/crontabs/root ] && sed -i '/nikki-domains/d' /etc/crontabs/root && /etc/init.d/cron restart >/dev/null 2>&1
 
@@ -400,6 +407,8 @@ if [ -z "$(uci -q get nikki-unblock.config.mig_dns_local 2>/dev/null)" ] \
 	uci -q set nikki-unblock.config.mig_dns_local='1'
 	uci -q commit nikki-unblock
 fi
+
+fi # legacy setup
 
 # Remember which version is installed now, so the NEXT update knows what it is replacing (see the rollback
 # point at the top). Written last, after every migration, so it describes the state this install left.

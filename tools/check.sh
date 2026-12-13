@@ -26,6 +26,8 @@ if $SH_CHECK -n "$TMP_SH"; then ok "$SH_CHECK -n $CGI"; else err "shell syntax: 
 
 for f in feed.sh uninstall.sh \
          luci-app-nikki-unblock/root/etc/uci-defaults/90-nikki-unblock \
+         luci-app-nikki-unblock/root/usr/bin/nikki-unblock-cnfree \
+         luci-app-nikki-unblock/root/usr/share/nikki-unblock/cnfree/*.sh \
          luci-app-nikki-unblock/root/usr/bin/nikki-unblock-z2-watchdog \
          luci-app-nikki-unblock/root/usr/bin/nikki-unblock-trace \
          tools/*.sh; do

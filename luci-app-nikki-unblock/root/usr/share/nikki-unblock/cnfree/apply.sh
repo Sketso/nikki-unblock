@@ -7,7 +7,9 @@ test "$(grep -c 'RULE-SET,nipret-cnfree-' "$runtime")" = 7
 if grep -qiE 'GEOSITE,|geosite:' "$runtime"; then exit 31; fi
 umask 077
 td=$(mktemp -d /tmp/nipret-cnfree-sync.XXXXXX)
-trap 'rm -f "$td/new.json" "$td/providers.json" "$td/current.json" "$td/config.yaml" "$td/mixin.yaml" "$td/Country.mmdb" "$td/test.log"; rmdir "$td" 2>/dev/null || :' EXIT
+cleanup() { rm -f "$td/new.json" "$td/providers.json" "$td/current.json" "$td/config.yaml" "$td/mixin.yaml" "$td/Country.mmdb" "$td/test.log"; rmdir "$td" 2>/dev/null || :; }
+trap cleanup EXIT
+before=$(sha256sum "$mix")
 cat > "$td/new.json"
 test "$(wc -c < "$td/new.json")" -lt 240000
 test "$(yq -p=json -o=yaml '."rule-providers" | keys | length' "$td/new.json")" = 7
@@ -22,7 +24,6 @@ if yq -p=json -o=json -I=0 '."rule-providers" | sort_keys(..)' "$td/new.json" | 
  printf 'Unchanged: seven groups already current; no restart\n'
  exit 0
 fi
-before=$(sha256sum "$mix" | cut -d ' ' -f1)
 cat "$td/new.json" > "$td/providers.json"
 PROV="$td/providers.json" yq '."rule-providers" += load(strenv(PROV))."rule-providers"' "$mix" > "$td/mixin.yaml"
 PROV="$td/providers.json" yq '."rule-providers" += load(strenv(PROV))."rule-providers"' "$runtime" > "$td/config.yaml"
@@ -40,16 +41,45 @@ test ! -e "$td/GeoSite.dat"
 grep -q 'test is successful' "$td/test.log"
 if grep -qi 'parse classical rule' "$td/test.log"; then echo 'Candidate has rejected classical rules'; exit 33; fi
 if [ "$1" = check ]; then echo 'Candidate validated; no changes'; exit 0; fi
-test "$before" = "$(sha256sum "$mix" | cut -d ' ' -f1)"
+test "$1" = apply
+oldpid=$(pidof mihomo)
 bk=/root/nipret-cnfree-sync
 mkdir -p "$bk"
+# A pending rollback owns the backup until it commits or times out.
+lock=/tmp/nipret-cnfree-apply.lock
+mkdir "$lock"
+stage=/etc/nikki/.mixin.cnfree.new
+trap 'cleanup; rm -f "$stage" "$lock/ready"; rmdir "$lock"' EXIT
+test "$before" = "$(sha256sum "$mix")"
 cp -fp "$mix" "$bk/mixin.previous.yaml"
+cp -p "$mix" "$stage"
+cat "$td/mixin.yaml" > "$stage"
+candidate=$(sha256sum "$stage" | cut -d ' ' -f1)
 rm -f "$bk/commit"
-oldpid=$(pidof mihomo)
-nohup sh -c 'sleep 100; if [ ! -f "$1/commit" ]; then cp -p "$1/mixin.previous.yaml" /etc/nikki/mixin.yaml; /etc/init.d/nikki restart; fi' sh "$bk" </dev/null > "$bk/rollback.log" 2>&1 &
-cp "$td/mixin.yaml" /etc/nikki/.mixin.cnfree.new
-chmod "$(stat -c '%a' "$mix")" /etc/nikki/.mixin.cnfree.new
-mv /etc/nikki/.mixin.cnfree.new "$mix"
+# BusyBox builds without nohup/stat. Arm the independent watchdog first.
+(
+ trap '' HUP
+ trap 'rm -f "$lock/ready"; rmdir "$lock"' EXIT
+ touch "$lock/ready"
+ count=0
+ while [ "$count" -lt 100 ]; do
+   [ ! -f "$bk/commit" ] || exit 0
+   sleep 1
+   count=$((count+1))
+ done
+ if [ ! -f "$bk/commit" ] && [ "$candidate" = "$(sha256sum "$mix" | cut -d ' ' -f1)" ]; then
+   cp -p "$bk/mixin.previous.yaml" "$stage"
+   mv "$stage" "$mix"
+   /etc/init.d/nikki restart
+ fi
+) </dev/null > "$bk/rollback.log" 2>&1 &
+watchdog=$!
+trap cleanup EXIT
+sleep 1
+test -f "$lock/ready"
+kill -0 "$watchdog"
+test "$before" = "$(sha256sum "$mix")"
+mv "$stage" "$mix"
 /etc/init.d/nikki restart
 count=0; newpid=
 while [ "$count" -lt 30 ]; do

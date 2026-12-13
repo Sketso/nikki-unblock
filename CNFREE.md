@@ -20,3 +20,27 @@ The seven full groups (including regex records) are preserved and validated
 against the locally generated config. Identical versions do not restart
 Nikki. On a changed version, the previous mixin remains available for an
 automatic rollback if the service fails its health check.
+
+## Installation and upgrades
+
+A new installation without a previous version or DNS migration marker records
+`legacy_setup=0` in the Nipret section. This skips the old cron jobs, rule
+migrations, mixin generation and DNS migration on installation and later
+upgrades. Existing installations retain the legacy path. The standard LuCI
+post-install hook can still reload rpcd. Opening the panel can separately
+initialize Nikki rules and managed nodes.
+
+For an existing, configured installation under change control, back up the
+package and actual files first. Simulate the local APK upgrade with
+`apk add --simulate --no-network --scripts=no --allow-untrusted /path/to/file.apk`
+after verifying its digest. If upgrading only this package, repeat without
+`--simulate`. Check for a pending `/etc/uci-defaults/90-nikki-unblock` before
+the upgrade and stop if present. Move the newly installed defaults file to
+the private backup before reboot. Skipping hooks also skips the panel's own
+snapshot and last_ver update. Verify file modes, the active configuration,
+cron and the complete ordered rule list. An APK downgrade alone does not
+restore locally edited package files.
+
+The updater needs an explicit subcommand. A low-memory check fails before
+scheduling. The rollback watchdog uses a 100-second timeout and restores
+the previous mixin only if the failed candidate is still in place.
