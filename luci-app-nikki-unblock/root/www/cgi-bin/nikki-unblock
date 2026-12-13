@@ -381,6 +381,29 @@ ip_is_default() {
 }
 
 list_json() {
+	# Enumerate UCI rules once. Fall back on systems without the ucode UCI module.
+	local _rows
+	if _rows=$(ucode -S -e '
+		import { cursor } from "uci";
+		const db = cursor();
+		const rules = [];
+		function field(s, key, fallback) {
+			const v = s[key];
+			return v == null || v == "" ? fallback : (type(v) == "array" ? join(" ", v) : "" + v);
+		}
+		db.foreach("nikki", "rule", (s) => {
+			push(rules, {
+				idx: length(rules), type: field(s,"type",""), matcher: field(s,"matcher",""),
+				node: field(s,"node",""), enabled: field(s,"enabled","1"),
+				src: field(s,"src",""), why: field(s,"why","")
+			});
+		});
+		printf("%J", rules);
+	' 2>/dev/null) && [ -n "$_rows" ]; then
+		json_header
+		printf '%s' "$_rows"
+		return
+	fi
 	json_header
 	printf '['
 	first=1; i=0

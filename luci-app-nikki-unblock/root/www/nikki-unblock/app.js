@@ -871,16 +871,25 @@ const BAR_Z2X = { q: "#fltZ2X", all: "#fallZ2X", btn: "#fdelZ2X", ul: "#z2ExList
   run: keys => { if (confirm(t("fltConfirm") + keys.length)) fltBulk("z2unexcludebulk", { domains: keys.join(",") }, $("#z2ExMsg"), loadZapret2); } };
 [BAR_LIST, BAR_Z2U, BAR_Z2A, BAR_Z2X].forEach(fltInit);
 
+function setCurrentOption(select, value){
+  const stored = value == null ? "" : String(value);
+  if (![...select.options].some(o => o.value === stored))
+    select.add(new Option(stored || (LANG === "ru" ? "Не задано" : "Not set"), stored));
+  select.value = stored;
+}
 function renderList(){
-  const ul = $("#list"); ul.innerHTML = "";
+  const ul = $("#list");
+  const checked = new Set([...ul.querySelectorAll(".pick:checked")].map(c => JSON.stringify([c.dataset.key,c.parentElement.dataset.ruleIdentity])));
+  ul.innerHTML = "";
   const manual = RULES.filter(x => !presetOwned(x));
   // newest first (rules are appended to UCI, so reverse for display; idx values are preserved)
   [...manual].reverse().forEach(x => {
     const li = document.createElement("li");
-    if (x.enabled === "0") li.className = "off";
+    li.className = "domain-rule" + (x.enabled === "0" ? " off" : "");
+    li.dataset.ruleIdentity = JSON.stringify([x.type,x.matcher,x.node]);
     li.innerHTML =
       '<input type="checkbox" class="pick" data-key="' + x.idx + '">' +
-      '<span class="dom">' + escH(x.matcher) + '</span>' + whyTag(x.why) +
+      '<div class="rule-value"><span class="dom">' + escH(x.matcher) + '</span>' + whyTag(x.why) + '</div>' +
       '<select class="edit" data-field="type">' + typeOpts() + '</select>' +
       '<select class="edit" data-field="node">' + nodeOpts(x.node) + '</select>' +
       '<label class="sw"><input type="checkbox" data-act="toggle" data-idx="' + x.idx + '"' + (x.enabled === "0" ? "" : " checked") + '><span class="sl"></span></label>' +
@@ -891,8 +900,9 @@ function renderList(){
     li.querySelector('[data-field="type"]').ariaLabel = t("tType");
     li.querySelector('[data-field="node"]').ariaLabel = t("nAction");
     li.dataset.idx = x.idx;
-    li.querySelector('[data-field="type"]').value = x.type;
-    li.querySelector('[data-field="node"]').value = x.node;
+    setCurrentOption(li.querySelector('[data-field="type"]'), x.type);
+    setCurrentOption(li.querySelector('[data-field="node"]'), x.node);
+    li.querySelector(".pick").checked = checked.has(JSON.stringify([String(x.idx),li.dataset.ruleIdentity]));
     ul.appendChild(li);
   });
   $("#count").textContent = "(" + manual.length + ")";
@@ -1040,7 +1050,7 @@ function presetCard(p){
   return card;
 }
 function renderPresets(){
-  if (PRESETS.length === 0) return;
+  if (!listReady || PRESETS.length === 0) return;
   const box = $("#presets"); box.innerHTML = "";
   PRESETS.forEach(p => box.appendChild(presetCard(p)));
   if (presetOp.st.applyingId) presetOp.mark(presetOp.st.applyingId);   // keep the spinner across re-renders
@@ -1054,8 +1064,13 @@ function skelPresets(){ $("#presets").innerHTML = '<div class="skel skcard"></di
 function skelList(){ $("#list").innerHTML = '<li class="skrow"><div class="skel"></div></li>'.repeat(6); }
 async function loadDomains(){
   if (!listReady && !listMode) skelList();
-  RULES = await (await fetch("?api=list")).json();
+  const response = await fetch("?api=list");
+  if (!response.ok) throw new Error("rules unavailable");
+  const data = await response.json();
+  if (!Array.isArray(data)) throw new Error("invalid rules");
+  RULES = data;
   listReady = true;
+  $("#modeToggle").disabled = false;
   renderList(); renderPresets();
   if (!$("#bulkWrap").hidden) $("#bulk").value = [...suffixMatchers()].join("\n");
 }
@@ -2250,7 +2265,7 @@ async function loadPresets(){
     PRESETS = await (await fetch("?api=presets")).json();
     if (!Array.isArray(PRESETS) || !PRESETS.length) throw 0;
     presetsReady = true;
-    renderPresets(); renderList();  // re-filter the list now that preset ownership is known
+    if (listReady){ renderPresets(); renderList(); }  // don't wipe the rule skeleton while the first list is pending
   } catch(e){ PRESETS = []; box.innerHTML = ""; setMsg($("#presetMsg"), t("listsNA"), false); }
 }
 async function loadAutosync(){
@@ -3055,11 +3070,16 @@ function bootKiosk(configReady){
   document.body.classList.remove("starting");
   if (KIOSK) return bootKiosk(configReady);
   applyCaps();                       // hide the tabs/controls for whichever engine isn't installed
-  setOverlay(t("loading"));
-
-  // essentials first (presets is the slow fetch); drop the overlay once the Domains view is ready
-  if (CAPS.nikki) await Promise.allSettled([loadDomains(), loadPresets()]);
   hideOverlay();
+  if (CAPS.nikki){
+    $("#modeToggle").disabled = true;
+    skelPresets();
+    try { await loadDomains(); } catch(e) {
+      $("#list").innerHTML = "";
+      setMsg($("#msg"), t("offlineSite"), false);
+    }
+    loadPresets();   // the network catalog must not block opening or using the manual list
+  }
   if (CAPS.nikki){ loadIps(); loadAutosync(); loadNodes(); loadSvc(); presetOp.ensure(); }
   if (CAPS.zapret2) z2PresetOp.ensure();   // resume a z2-preset spinner if one is applying
   if (CAPS.nikki || CAPS.zapret2) loadDevices();

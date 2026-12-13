@@ -362,3 +362,26 @@ body.kiosk { max-width:640px; padding-top:clamp(1rem,10vh,6rem) }
   .view li select.edit { flex:1 1 9rem }
   #list .dom { flex-basis:75% }
 }
+
+/* Two mobile rows per manual rule; leave the desktop list and other tabs alone. */
+#list .rule-value { display: contents }
+@media (max-width: 600px) {
+  #list .domain-rule:not([hidden]) {
+    display:grid; grid-template-columns:30px minmax(0,1.15fr) minmax(0,1fr) 44px 44px;
+    grid-template-areas:"pick title title sw del" "type type node node node";
+    gap:.24rem .35rem; padding:.32rem .15rem .5rem; align-items:center;
+  }
+  #list .domain-rule > .pick { grid-area:pick; inline-size:26px; block-size:44px; margin:0; justify-self:center }
+  #list .domain-rule .rule-value { grid-area:title; display:flex; flex-direction:column; align-items:flex-start; min-width:0 }
+  #list .domain-rule .dom { min-width:0; width:100%; overflow-wrap:anywhere; font-size:.94rem; line-height:1.28 }
+  #list .domain-rule .why { max-width:100%; overflow-wrap:anywhere }
+  #list .domain-rule > [data-field="type"] { grid-area:type }
+  #list .domain-rule > [data-field="node"] { grid-area:node }
+  #list .domain-rule > select.edit { min-width:0; width:100%; height:44px; font-size:.82rem }
+  #list .domain-rule > .sw { grid-area:sw; width:44px; height:44px }
+  #list .domain-rule > .sw .sl { inset:10px 2px }
+  #list .domain-rule > [data-act="del"] { grid-area:del; min-width:44px; min-height:44px; padding:0 }
+}
+
+
+#list .domain-rule[hidden] { display:none !important }
