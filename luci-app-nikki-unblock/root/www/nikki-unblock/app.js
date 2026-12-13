@@ -794,7 +794,7 @@ function nodeOpts(cur){
   return o;
 }
 // a rule is "owned" by a preset (list-preset src tag, or a geosite/IP that a preset manages) -> hidden
-// from the per-item list to keep it about your own domains; still visible via "show as list" + preset cards
+// from the per-item list to keep it about your own domains; still visible via preset cards
 // a preset's geosite/geoip may be a comma-separated combo (e.g. "twitter,facebook,tiktok")
 const geoList = s => (s || "").split(",").map(x => x.trim()).filter(Boolean);
 function presetOwned(r){
@@ -830,11 +830,15 @@ function fltApply(bar){
   fltCount(bar);
 }
 function fltCount(bar){
-  const n = $(bar.ul).querySelectorAll("li:not([hidden]) .pick:checked").length;
+  const visible = $(bar.ul).querySelectorAll("li:not([hidden]) .pick");
+  const n = Array.from(visible).filter(c => c.checked).length;
+  const all = $(bar.all);
+  all.checked = n > 0 && n === visible.length;
+  all.indeterminate = n > 0 && n < visible.length;
+  all.disabled = visible.length === 0;
   const b = $(bar.btn); b.disabled = !n;
   b.textContent = t(bar.btnKey) + (n ? " (" + n + ")" : "");
 }
-function fltRerender(bar){ $(bar.all).checked = false; fltApply(bar); }
 function fltInit(bar){
   $(bar.q).addEventListener("input", () => fltApply(bar));
   $(bar.all).addEventListener("change", e => {
@@ -901,7 +905,7 @@ function renderList(){
     ul.appendChild(li);
   });
   $("#count").textContent = "(" + manual.length + ")";
-  fltRerender(BAR_LIST);
+  fltApply(BAR_LIST);
 }
 // Which DOMAINS this preset put in. Type matters since 2.34: category and IP rules carry the same src
 // tag now, and counting them here inflated the set against the preset's domain list — every preset
@@ -1331,7 +1335,7 @@ function renderZ2(){
       '<button class="ghost" data-z2try="' + escH(d) + '" title="' + escH(t("z2TryHint")) + '">⟳</button>' +
       '<button class="ghost" data-z2del="' + escH(d) + '">✕</button>';
     ul.appendChild(li); });
-  fltRerender(BAR_Z2U);
+  fltApply(BAR_Z2U);
   $("#z2AutoCount").textContent = "(" + (Z2HOSTS.auto || []).length + ")";
   if (!$("#z2AutoList").hidden) renderZ2Auto();
   const ex = Z2HOSTS.exclude || []; $("#z2ExCount").textContent = "(" + ex.length + ")";
@@ -1341,7 +1345,7 @@ function renderZ2(){
       '<span class="dom">' + escH(x.d) + '</span>' + whyTag(x.why) +
       (x.sys ? '<span class="badge">' + t("system") + '</span>' : '<button class="ghost" data-z2unex="' + escH(x.d) + '">✕</button>');
     el.appendChild(li); });
-  fltRerender(BAR_Z2X);
+  fltApply(BAR_Z2X);
 }
 function renderZ2Auto(){
   const ul = $("#z2AutoList"); ul.innerHTML = "";
@@ -1349,7 +1353,7 @@ function renderZ2Auto(){
     li.innerHTML = '<input type="checkbox" class="pick" data-key="' + escH(d) + '">' +
       '<span class="dom">' + escH(d) + '</span><button class="ghost" data-z2exclude="' + escH(d) + '" title="' + escH(t("z2NoBypass")) + '">✕</button>';
     ul.appendChild(li); });
-  fltRerender(BAR_Z2A);
+  fltApply(BAR_Z2A);
 }
 async function z2Do(op, el){
   el.disabled = true; showOverlay(t("applying")); setMsg($("#z2Msg"), t("applying"));
@@ -2225,6 +2229,19 @@ $("#z2ExList").addEventListener("click", async e => {
 });
 
 /* ---------- presets + autosync loaders ---------- */
+// Catalog arrival only changes ownership. Keep surviving controls mounted so
+// a late response cannot interrupt keyboard navigation or an open selector.
+function refreshPresetRows(){
+  const ul = $("#list");
+  const manual = new Set(RULES.filter(x => !presetOwned(x)).map(x => String(x.idx)));
+  const rows = [...ul.querySelectorAll("li.domain-rule")];
+  const present = new Set(rows.map(li => li.dataset.idx));
+  // A later catalog can release a previously hidden rule back into the list.
+  for (const idx of manual) if (!present.has(idx)) return renderList();
+  for (const li of rows) if (!manual.has(li.dataset.idx)) li.remove();
+  $("#count").textContent = "(" + manual.size + ")";
+  fltCount(BAR_LIST);
+}
 async function loadPresets(){
   const box = $("#presets");
   if (!presetsReady) skelPresets();
@@ -2232,7 +2249,7 @@ async function loadPresets(){
     PRESETS = await (await fetch("?api=presets")).json();
     if (!Array.isArray(PRESETS) || !PRESETS.length) throw 0;
     presetsReady = true;
-    if (listReady){ renderPresets(); renderList(); }  // don't wipe the rule skeleton while the first list is pending
+    if (listReady){ renderPresets(); refreshPresetRows(); }
   } catch(e){ PRESETS = []; box.innerHTML = ""; setMsg($("#presetMsg"), t("listsNA"), false); }
 }
 async function loadAutosync(){

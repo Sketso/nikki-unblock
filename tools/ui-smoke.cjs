@@ -8,6 +8,13 @@ const luci = '/cgi-bin/luci/admin/services/nikki-unblock';
 const view = read('htdocs/luci-static/resources/view/nikki-unblock/app.js');
 const errors = [];
 let last;
+const rules = [
+  { type:'DOMAIN-SUFFIX', matcher:'example.com', node:'PROXY', idx:0 },
+  { type:'IP-CIDR', matcher:'192.0.2.0/24', node:'DIRECT', idx:1 },
+  { type:'GEOSITE', matcher:'sample', node:'PROXY', idx:2 },
+  { type:'DOMAIN', matcher:'two.example.com', node:'DIRECT', idx:3 },
+  { type:'IP-CIDR6', matcher:'2001:db8::/32', node:'Other', idx:4 }
+];
 const server = require('node:http').createServer(async (req, res) => {
   const { pathname, searchParams } = new URL(req.url, 'http://localhost');
   const api = searchParams.get('api');
@@ -19,11 +26,15 @@ const server = require('node:http').createServer(async (req, res) => {
     let body = '';
     for await (const chunk of req) body += chunk;
     last = Object.fromEntries(new URLSearchParams(body));
-    setTimeout(() => res.end(JSON.stringify({ok:last.domain !== 'error.test', dup:last.domain === 'old.test'})), 150);
+    const reply = JSON.stringify({ok:last.domain !== 'error.test', dup:last.domain === 'old.test'});
+    if (last.action === 'add'){
+      server.emit('add-ready', () => res.end(reply));
+    }
+    else res.end(reply);
     return;
   }
   if (api){
-    const fixtures = {config:{nikki:1,zapret2:1}, list:[{type:'DOMAIN-SUFFIX', matcher:'example.com', node:'PROXY', idx:1}], iplist:[], presets:[], nodes:[],
+    const fixtures = {config:{nikki:1,zapret2:1}, list:rules, iplist:[], presets:[], nodes:[],
       z2status:{present:1}, z2hosts:{user:[],auto:[],exclude:[]}, z2presets:[]};
     return res.end(JSON.stringify(fixtures[api] || {}));
   }
@@ -57,9 +68,16 @@ server.listen(0,'127.0.0.1', async () => {
       await page.press('#kioskHead [data-lang=ru]', 'Space');
       assert.equal(await page.locator('.tabs:visible,.view:visible').count(),0);
       for (const [site,state] of [['bad','error'],['https://example.com/a?q=b','success'],['old.test','duplicate'],['error.test','error']]){
+        const pending = site==='bad' ? null : new Promise(resolve => {
+          server.once('add-ready', resolve);
+        });
         await page.fill('#domain',site);
         await page.keyboard.press('Enter');
-        if(site!=='bad') await page.waitForSelector('[data-state=busy]');
+        if(site!=='bad'){
+          await page.waitForSelector('[data-state=busy]');
+          const finishAdd = await pending;
+          finishAdd();
+        }
         await page.waitForSelector('[data-state='+state+']');
         if(state==='success') assert.equal(last.domain,'example.com');
       }
@@ -68,6 +86,13 @@ server.listen(0,'127.0.0.1', async () => {
       await page.press('#extras summary','Enter');
       await page.waitForSelector('#view-domains');
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      // Delay the catalog until after keyboard interaction with the manual list.
+      let releaseCatalog;
+      const catalog = new Promise(resolve => { releaseCatalog = resolve; });
+      await page.route(/\?api=presets$/, async route => {
+        await catalog;
+        await route.fulfill({json:[{id:'sample', name:'Sample', geosite:'sample'}]});
+      });
       for(const path of ['/nikki',luci]){
         await page.goto(base+path);
         if(path!==luci) await page.waitForURL(base+cgi);
@@ -75,6 +100,35 @@ server.listen(0,'127.0.0.1', async () => {
         await frame.waitForSelector('body:not(.starting)');
         if(path===luci) assert(await frame.locator('body.embedded').count());
         await frame.press('[data-mode=advanced]','Enter');
+        if(path!==luci){
+          const order = () => frame.locator('#list li.domain-rule:visible').evaluateAll(
+            rows => rows.map(row => Number(row.dataset.idx)));
+          const pick = frame.locator('#list .pick[data-key="3"]');
+          await pick.waitFor();
+          assert.deepEqual(await order(),[3,2,0,4,1]);
+          assert.equal(await frame.locator('#modeToggle,#bulkWrap,#saveList,#cancelList').count(),0);
+          await pick.press('Space');
+          releaseCatalog();
+          await frame.waitForSelector('#presets .pcard');
+          assert.deepEqual(await order(),[3,0,4,1]);
+          assert(await pick.isChecked());
+          assert(await pick.evaluate(el => el === document.activeElement));
+          const filter = frame.locator('#fltList'), all = frame.locator('#fallList');
+          await filter.fill('*EXAMPLE.COM');
+          assert.deepEqual(await order(),[3,0]);
+          assert(await all.evaluate(el => el.indeterminate));
+          await all.check();
+          assert.equal(await frame.locator('#list .pick:checked').count(),2);
+          await filter.fill('absent.invalid');
+          assert.deepEqual(await order(),[]);
+          assert(!await all.isChecked());
+          assert(await frame.isDisabled('#fdelList'));
+          await filter.fill('example.com');
+          await all.check();
+          assert.equal(await frame.locator('#list .pick:checked').count(),2);
+          await filter.fill('');
+          assert.deepEqual(await frame.evaluate(() => RULES.map(x => x.idx)),[0,1,2,3,4]);
+        }
         let count = 0;
         for(const engine of await frame.locator('.tab-top').all()){
           await engine.press('Space');
