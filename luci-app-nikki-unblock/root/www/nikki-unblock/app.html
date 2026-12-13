@@ -89,7 +89,6 @@ else if (window.self !== window.top) document.body.classList.add("embedded");
         </details>
 
         <div class="row">
-          <button type="button" class="ghost adv" id="modeToggle"></button>
           <span class="count" id="count"></span>
         </div>
 
@@ -99,15 +98,6 @@ else if (window.self !== window.top) document.body.classList.add("embedded");
           <button type="button" class="ghost" id="fdelList" data-i18n="fltDel" disabled></button>
         </div>
         <ul id="list"></ul>
-
-        <div id="bulkWrap" hidden>
-          <div class="hint" data-i18n="bulkHint"></div>
-          <textarea id="bulk" spellcheck="false"></textarea>
-          <div class="row">
-            <button type="button" id="saveList" data-i18n="save"></button>
-            <button type="button" class="ghost" id="cancelList" data-i18n="cancel"></button>
-          </div>
-        </div>
 
         <div class="msg" id="msg"></div>
       </div>

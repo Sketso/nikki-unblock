@@ -4043,30 +4043,6 @@ if [ "$REQUEST_METHOD" = "POST" ]; then
 		json_header; printf '{"ok":true,"removed":%d}' "$removed"; exit 0
 
 		;;
-	setall)
-		want="/tmp/nikki_want.$$"; cur="/tmp/nikki_cur.$$"
-		printf '%s' "$(get_param domains)" | parse_domains > "$want"
-		i=0
-		while uci -q get "nikki.@rule[$i]" >/dev/null 2>&1; do
-			[ "$(uci -q get "nikki.@rule[$i].type")" = "$TYPE_DEFAULT" ] \
-				&& [ "$(uci -q get "nikki.@rule[$i].node")" = "$NODE_DEFAULT" ] \
-				&& uci -q get "nikki.@rule[$i].matcher"
-			i=$((i + 1))
-		done > "$cur"
-		removed=0; added=0
-		while IFS= read -r m; do
-			[ -z "$m" ] && continue
-			grep -qxF "$m" "$want" || { delete_domain "$m"; removed=$((removed + 1)); }
-		done < "$cur"
-		while IFS= read -r d; do
-			[ -z "$d" ] && continue
-			[ "$(domain_exists "$d")" = 1 ] || { add_domain "$d"; added=$((added + 1)); }
-		done < "$want"
-		rm -f "$want" "$cur"
-		[ $((removed + added)) -gt 0 ] && { uci commit nikki; apply_nikki_rules; }
-		json_header; printf '{"ok":true,"added":%d,"removed":%d}' "$added" "$removed"; exit 0
-
-		;;
 	del)
 		idx=$(get_param idx | sed 's/[^0-9]//g')
 		[ -z "$idx" ] && { json_header; printf '{"ok":false,"error":"bad idx"}'; exit 0; }

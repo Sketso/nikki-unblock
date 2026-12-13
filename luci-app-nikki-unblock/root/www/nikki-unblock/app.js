@@ -123,9 +123,7 @@ const I18N = {
       "<li><b>→ VPN</b> (PROXY) — пустить через VPN (разблокировать).</li>" +
       "<li><b>→ напрямую</b> (DIRECT) — в обход VPN.</li>" +
       "<li><b>→ блок</b> (REJECT) — заблокировать домен.</li></ul>" +
-      "<p>Массовое поле и кнопки «Разблокировать» работают как «домен+поддомены → VPN».</p>",
-    showList: "Показать списком", showItems: "Показать по одному",
-    bulkHint: "Полный список доменов, по одному в строке. «Сохранить» синхронизирует: добавит новые и удалит убранные. Понимает вставку v2ray-списков.",
+      "<p>Кнопки «Разблокировать» работают как «домен+поддомены → VPN».</p>",
     save: "Сохранить", cancel: "Отмена",
     unblock: "Разблокировать", loading: "Загрузка…",
     autoUpdate: "Авто-апдейт", iv1h: "каждый час", iv6h: "каждые 6 часов", iv12h: "каждые 12 часов", iv24h: "раз в сутки", ivWeekly: "раз в неделю",
@@ -318,9 +316,8 @@ const I18N = {
     on_: "Включить ", off_: "Отключить ", upd_: "Обновить ",
     enabling: "Включаю ", disabling: "Отключаю ", updating: "Обновляю ",
     adding: "Добавляю ", removing: "Удаляю…", applying: "Применяю…", saving: "Сохраняю и применяю…",
-    added: "Добавлено", removedC: "удалено", already: "уже было", willAdd: "добавит", willRem: "уберёт",
+    added: "Добавлено", already: "уже было", willAdd: "добавит", willRem: "уберёт",
     onCount: " своих + ", onCount2: " системных", en_: "Вкл", dis_: "Выкл",
-    confirmDel: n => "Будет удалено доменов: " + n + ". Продолжить?",
     rmTitle: "Удаление Nipret",
     rmHint: "Полностью удалить Nipret и откатить все его изменения: правила nikki, устройства, тумблеры QUIC/MSS/IPv6, метки zapret2, ключ репозитория. Сам nikki не трогается. Перед удалением создаётся резервная копия в /tmp/nu-prepurge.tar.gz. Действие необратимо — панель исчезнет.",
     rmZ2: "Также удалить zapret2 (/opt/zapret2)",
@@ -446,9 +443,7 @@ const I18N = {
       "<li><b>→ VPN</b> (PROXY) — route via VPN (unblock).</li>" +
       "<li><b>→ direct</b> (DIRECT) — bypass the VPN.</li>" +
       "<li><b>→ block</b> (REJECT) — block the domain.</li></ul>" +
-      "<p>Bulk field and the «Unblock» buttons always act as «domain+subdomains → VPN».</p>",
-    showList: "Show as list", showItems: "Show one-by-one",
-    bulkHint: "Full domain list, one per line. «Save» syncs: adds new lines and removes the ones you deleted. Understands pasted v2ray lists.",
+      "<p>The «Unblock» buttons always act as «domain+subdomains → VPN».</p>",
     save: "Save", cancel: "Cancel",
     unblock: "Unblock", loading: "Loading…",
     autoUpdate: "Auto-update", iv1h: "hourly", iv6h: "every 6 hours", iv12h: "every 12 hours", iv24h: "daily", ivWeekly: "weekly",
@@ -641,9 +636,8 @@ const I18N = {
     on_: "Enable ", off_: "Disable ", upd_: "Update ",
     enabling: "Enabling ", disabling: "Disabling ", updating: "Updating ",
     adding: "Adding ", removing: "Removing…", applying: "Applying…", saving: "Saving & applying…",
-    added: "Added", removedC: "removed", already: "existing", willAdd: "adds", willRem: "removes",
+    added: "Added", already: "existing", willAdd: "adds", willRem: "removes",
     onCount: " custom + ", onCount2: " system", en_: "On", dis_: "Off",
-    confirmDel: n => "This will remove " + n + " domain(s). Continue?",
     rmTitle: "Remove Nipret",
     rmHint: "Completely remove Nipret and revert every change it made: nikki rules, devices, QUIC/MSS/IPv6 toggles, zapret2 marks, the repo key. nikki itself is left untouched. A backup is saved to /tmp/nu-prepurge.tar.gz first. This is irreversible — the panel will disappear.",
     rmZ2: "Also remove zapret2 (/opt/zapret2)",
@@ -673,7 +667,6 @@ function applyI18n(){
   document.querySelectorAll("[data-i18n-title]").forEach(el => el.title = t(el.dataset.i18nTitle));
   document.querySelectorAll("[data-i18n-ph]").forEach(el => el.placeholder = t(el.dataset.i18nPh));
   markChoice(".lang a", "on", "lang", LANG);
-  $("#modeToggle").textContent = listMode ? t("showItems") : t("showList");
   $("#domain").placeholder = $("#rtype").value === "GEOSITE" ? t("phGeosite") : $("#rtype").value === "GEOIP" ? t("phGeoip") : $("#rtype").value === "IP-CIDR" ? t("phIp") : t("phDomain");
   if (KIOSK){
     document.title = t("kioskTitle");
@@ -1063,44 +1056,16 @@ let listReady = false, presetsReady = false;
 function skelPresets(){ $("#presets").innerHTML = '<div class="skel skcard"></div>'.repeat(8); }
 function skelList(){ $("#list").innerHTML = '<li class="skrow"><div class="skel"></div></li>'.repeat(6); }
 async function loadDomains(){
-  if (!listReady && !listMode) skelList();
+  if (!listReady) skelList();
   const response = await fetch("?api=list");
   if (!response.ok) throw new Error("rules unavailable");
   const data = await response.json();
   if (!Array.isArray(data)) throw new Error("invalid rules");
   RULES = data;
   listReady = true;
-  $("#modeToggle").disabled = false;
   renderList(); renderPresets();
-  if (!$("#bulkWrap").hidden) $("#bulk").value = [...suffixMatchers()].join("\n");
 }
 
-/* view-mode toggle */
-let listMode = false;
-$("#modeToggle").addEventListener("click", () => {
-  listMode = !listMode;
-  $("#bulkWrap").hidden = !listMode;
-  $("#list").hidden = listMode;
-  $("#modeToggle").textContent = listMode ? t("showItems") : t("showList");
-  if (listMode) $("#bulk").value = [...suffixMatchers()].join("\n");
-});
-function exitListMode(){
-  listMode = false; $("#bulkWrap").hidden = true; $("#list").hidden = false;
-  $("#modeToggle").textContent = t("showList");
-}
-$("#cancelList").addEventListener("click", exitListMode);
-$("#saveList").addEventListener("click", async () => {
-  const wanted = new Set($("#bulk").value.split(/[\s,;]+/).map(s => s.trim().toLowerCase()).filter(Boolean));
-  const have = suffixMatchers();
-  const toRemove = [...have].filter(d => !wanted.has(d)).length;
-  if (toRemove > 0 && !confirm(t("confirmDel")(toRemove))) return;
-  $("#saveList").disabled = true;
-  setMsg($("#msg"), t("saving"));
-  const res = await api("setall", { domains: $("#bulk").value });
-  $("#saveList").disabled = false;
-  if (res.ok){ setMsg($("#msg"), t("added") + ": " + res.added + " · " + t("removedC") + ": " + res.removed); await loadDomains(); exitListMode(); }
-  else setMsg($("#msg"), t("errP") + (res.error || "?"), false);
-});
 $("#rtype").addEventListener("change", () => {
   $("#domain").placeholder = $("#rtype").value === "GEOSITE" ? t("phGeosite") : $("#rtype").value === "GEOIP" ? t("phGeoip") : $("#rtype").value === "IP-CIDR" ? t("phIp") : t("phDomain");
 });
@@ -3072,7 +3037,6 @@ function bootKiosk(configReady){
   applyCaps();                       // hide the tabs/controls for whichever engine isn't installed
   hideOverlay();
   if (CAPS.nikki){
-    $("#modeToggle").disabled = true;
     skelPresets();
     try { await loadDomains(); } catch(e) {
       $("#list").innerHTML = "";
