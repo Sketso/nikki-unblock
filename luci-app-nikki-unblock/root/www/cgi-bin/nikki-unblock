@@ -1462,7 +1462,7 @@ update_start() {   # $1=op(self|nikki|geo|z2|all|selfrollback) $2=tag(self only)
 		case "$_op" in geo|all)
 			# enable geodata-mode (GEOIP uses GeoIP.dat categories) + auto-update, then refresh both DBs
 			# GeoIP.dat is 16.7 MB and only buys SERVICE categories (GEOIP,telegram); countries resolve
-			# from Country.mmdb, which nikki ships anyway. So only enable dat-mode — and only pull that
+			# from a country MMDB when required. So only enable dat-mode — and only pull that
 			# file — when a rule actually needs it, instead of costing every router a third of its flash.
 			printf 'echo ">> geo: refreshing databases"\n'
 			printf 'if "%s" _geoipneeded; then uci -q set nikki.mixin.geoip_format=dat; else echo "   no GEOIP service rules — keeping the small mmdb, skipping GeoIP.dat"; fi\n' "$SELF"
@@ -3402,7 +3402,7 @@ GEOSITE_DAT="$GEO_RUN/GeoSite.dat"
 _kb() { [ -f "$1" ] && echo $(( $(wc -c < "$1") / 1024 )) || echo 0; }
 _dirkb() { du -sk "$1" 2>/dev/null | awk '{print $1+0}'; }
 # GEOIP rules that need the big .dat: service categories (telegram, google…) as opposed to 2-letter
-# country codes, which Country.mmdb — shipped by nikki anyway — resolves on its own.
+# country codes, which Mihomo can resolve using its country MMDB.
 geoip_service_rules() {
 	_i=0
 	while uci -q get "nikki.@rule[$_i]" >/dev/null 2>&1; do
@@ -3413,13 +3413,22 @@ geoip_service_rules() {
 		_i=$((_i + 1))
 	done
 }
+mmdb_kb() {
+	local file total=0
+	for file in "$GEO_RUN"/*; do
+		case "${file##*/}" in
+			[Cc][Oo][Uu][Nn][Tt][Rr][Yy].[Mm][Mm][Dd][Bb]|[Gg][Ee][Oo][Ii][Pp].[Dd][Bb]|[Gg][Ee][Oo][Ii][Pp].[Mm][Ee][Tt][Aa][Dd][Bb]) total=$((total + $(_kb "$file"))) ;;
+		esac
+	done
+	echo "$total"
+}
 storage_json() {
 	json_header
 	_tot=$(df -k / 2>/dev/null | awk 'NR==2 {print $2+0}')
 	_free=$(df -k / 2>/dev/null | awk 'NR==2 {print $4+0}')
 	_svc=$(geoip_service_rules | awk 'NF' | sort -u | tr '\n' ',' | sed 's/,$//')
 	printf '{"total_kb":%s,"free_kb":%s,"geoip_kb":%s,"geosite_kb":%s,"mmdb_kb":%s,"state_kb":%s,"backups_kb":%s,"undo_kb":%s,"z2_kb":%s,"geoip_needed":"%s"}' \
-		"${_tot:-0}" "${_free:-0}" "$(_kb "$GEOIP_DAT")" "$(_kb "$GEOSITE_DAT")" "$(_kb "$GEO_RUN/Country.mmdb")" \
+		"${_tot:-0}" "${_free:-0}" "$(_kb "$GEOIP_DAT")" "$(_kb "$GEOSITE_DAT")" "$(mmdb_kb)" \
 		"$(_dirkb /etc/nikki-unblock)" "$(_dirkb "$BACKUP_DIR")" "$(_dirkb "$UNDO_DIR")" \
 		"$(_dirkb /opt/zapret2)" "$(json_esc "$_svc")"
 }

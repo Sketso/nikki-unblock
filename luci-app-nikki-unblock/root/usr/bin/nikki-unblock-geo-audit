@@ -1,0 +1,55 @@
+#!/usr/bin/ucode
+// Read-only snapshot. Never print YAML, provider names or parser diagnostics.
+import { popen } from 'fs';
+
+function stop(reason) {
+    printf("status=blocked reason=%s action=none\n", reason);
+    exit(2);
+}
+if (length(ARGV) > 1 || (length(ARGV) && ARGV[0] != '--stdin'))
+    stop('usage');
+const file = length(ARGV) ? '-' : '/etc/nikki/run/config.yaml';
+const proc = popen("yq -N -o=json -I=0 'explode(.)' " + file + " 2>/dev/null");
+if (!proc) stop('reader');
+const data = proc.read('all');
+if (proc.close() || !data || length(split(trim(data), '\n')) != 1)
+    stop('yaml');
+let cfg;
+try { cfg = json(data); } catch (e) { stop('json'); }
+if (type(cfg) != 'object' || type(cfg.rules) != 'array' || !length(cfg.rules))
+    stop('rules');
+if (cfg['geodata-mode'] !== false) stop('mode-unknown-or-dat');
+if (type(cfg.dns) != 'object') stop('dns-unknown');
+const dns = cfg.dns;
+if ('fallback' in dns && type(dns.fallback) != 'array') stop('fallback-unknown');
+if (length(dns.fallback || [])) {
+    // Mihomo defaults fallback-filter.geoip to true.
+    if (dns['fallback-filter']?.geoip !== false) stop('dns-fallback');
+}
+if ('fallback-filter' in dns && type(dns['fallback-filter']) != 'object')
+    stop('filter-unknown');
+if (dns['fallback-filter']?.geoip === false) delete dns['fallback-filter'].geoip;
+if ('proxy-providers' in cfg && (type(cfg['proxy-providers']) != 'object' || length(cfg['proxy-providers'])))
+    stop('proxy-provider');
+if ('rule-providers' in cfg && type(cfg['rule-providers']) != 'object')
+    stop('provider-unknown');
+const providers = cfg['rule-providers'] || {};
+let count = 0;
+for (let key in providers) {
+    const p = providers[key];
+    if (type(p) != 'object' || p.type != 'inline' || p.behavior != 'classical' ||
+        type(p.payload) != 'array' || !length(p.payload) || 'url' in p || 'path' in p)
+        stop('external-or-unknown-provider');
+    for (let item in p.payload) {
+        if (type(item) != 'string' || !length(trim(item))) stop('payload');
+        count++;
+    }
+}
+for (let rule in cfg.rules)
+    if (type(rule) != 'string' || !length(trim(rule))) stop('rule');
+if (match(lc(sprintf('%J', cfg)), /geoip|geo-ip|mmdb|metadb/))
+    stop('geoip-reference');
+if ('sub-rules' in cfg && (type(cfg['sub-rules']) != 'object' || length(cfg['sub-rules'])))
+    stop('sub-rules');
+printf("status=no-reference-found rules=%d inline=%d payload=%d fallback=%d action=none\n",
+    length(cfg.rules), length(providers), count, length(dns.fallback || []));

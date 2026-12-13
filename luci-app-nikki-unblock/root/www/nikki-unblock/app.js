@@ -144,7 +144,7 @@ const I18N = {
     stOwnState: "Данные Nipret (ноды, списки, бэкапы)",
     stGeoipWhat: "нужен только для правил GEOIP по сервисам",
     stGeositeWhat: "категории доменов для пресетов",
-    stMmdbWhat: "страны, ставится самим nikki",
+    stMmdbWhat: "база стран, загружается по необходимости",
     stGeoipDrop: "Удалить GeoIP.dat",
     stGeoipUnused: "Ни одно правило его не использует — можно удалить без последствий.",
     stGeoipNeeded: r => "Сейчас используется правилами: " + r + ". При удалении они будут заменены на опубликованные подсети (для Telegram — с core.telegram.org), остальные удалены.",
@@ -464,7 +464,7 @@ const I18N = {
     stOwnState: "Nipret data (nodes, lists, backups)",
     stGeoipWhat: "only needed for service-category GEOIP rules",
     stGeositeWhat: "domain categories used by presets",
-    stMmdbWhat: "countries, shipped by nikki itself",
+    stMmdbWhat: "country database, downloaded on demand",
     stGeoipDrop: "Delete GeoIP.dat",
     stGeoipUnused: "No rule uses it — safe to delete.",
     stGeoipNeeded: r => "Currently used by rules: " + r + ". Deleting replaces them with published IP ranges (Telegram's come from core.telegram.org); the rest are dropped.",
@@ -1488,7 +1488,7 @@ async function loadStorage(){
   const rows = [
     ["GeoIP.dat", s.geoip_kb, t("stGeoipWhat")],
     ["GeoSite.dat", s.geosite_kb, t("stGeositeWhat")],
-    ["Country.mmdb", s.mmdb_kb, t("stMmdbWhat")],
+    ["GeoIP (MMDB)", s.mmdb_kb, t("stMmdbWhat")],
     ["zapret2", s.z2_kb, ""],
     [t("stOwnState"), s.state_kb, ""]
   ].filter(r => r[1] > 0);
