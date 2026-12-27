@@ -28,6 +28,9 @@ else
 	rm -f /tmp/nikki-unblock-* 2>/dev/null || true
 	[ -f /etc/crontabs/root ] && sed -i '/nikki-unblock/d; /nikki-domains/d' /etc/crontabs/root
 	nft delete table inet nipret_bypass 2>/dev/null || true
+    nft delete table inet nipret_devroute 2>/dev/null || true
+    for sec in $(uci -q show dhcp | sed -n 's/^dhcp\.\(nipret_dr_dns_[0-9]*\)=ipset$/\1/p'); do uci -q delete "dhcp.$sec"; done
+    uci commit dhcp; /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
 	rm -f /etc/nftables.d/10-mss-clamp.nft /etc/nftables.d/20-nipret-block-quic.nft 2>/dev/null || true
 	nft delete chain inet fw4 mss_clamp_all 2>/dev/null || true
 	nft delete chain inet fw4 nipret_block_quic 2>/dev/null || true

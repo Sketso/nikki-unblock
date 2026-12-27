@@ -385,3 +385,13 @@ body.kiosk { max-width:640px; padding-top:clamp(1rem,10vh,6rem) }
 
 
 #list .domain-rule[hidden] { display:none !important }
+
+/* Individual device rules */
+.dr-editor { border: 1px solid var(--border, #78909c55); border-radius: 12px; padding: 1rem; margin: 1rem 0; }
+.dr-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+.dr-controls input, .dr-controls #drPreset { flex: 1 1 12rem; min-width: 0; }
+.dr-rules { padding: 0; list-style: none; }
+.dr-rule { display:flex; align-items:center; gap:.6rem; padding:.45rem 0; border-bottom:1px solid var(--border,#78909c33); }
+.dr-rule span { flex:1; min-width:0; overflow-wrap:anywhere; }
+.dr-rule button { flex:0 0 auto; }
+.dr-btn { white-space:nowrap; font-size:.8rem; }

@@ -1,0 +1,5 @@
+#!/bin/sh
+# DHCP identity remains MAC-keyed; reconcile source-IP rules on lease changes.
+case "$ACTION" in add|update|del|old) ;; *) exit 0;; esac
+uci -q show nikki-unblock | grep -q '=device_route$' || exit 0
+( /www/cgi-bin/nikki-unblock devroute-refresh >/dev/null 2>&1 ) </dev/null >/dev/null 2>&1 &

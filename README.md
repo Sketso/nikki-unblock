@@ -207,3 +207,10 @@ Each VPN reload briefly runs two Mihomo copies (~100 MB each). On tight routers 
 
 Built on **[nikki](https://github.com/nikkinikki-org/OpenWrt-nikki)** and
 **[Mihomo](https://github.com/MetaCubeX/mihomo)** (not affiliated). MIT © sketso.
+
+
+### Individual device routing
+
+In Advanced mode, open Devices → Rules on a client. Add a domain or a compatible domain-list preset and select Via VPN or Direct. The device's normal VPN exclusion/selection stays in effect for all other traffic. The built-in Jellyfin metadata preset is useful for a NAS that should use VPN for Fanart/TMDB but keep ordinary traffic direct. Rules are MAC-keyed and reconcile the client's current IPv4 addresses through DHCP and ARP without claiming addresses reserved to other clients.
+
+Scope: IPv4 HTTP(S) with Nikki TCP Redirect, QUIC with UDP TUN; router DNS provides dynamic target address sets. A domain includes subdomains. A direct rule for traffic already intercepted by Nikki uses Mihomo DIRECT. Geographic categories, IP-only presets, arbitrary protocols and IPv6 are not covered by this editor; compatible presets use a snapshot of their domain lists refreshed by saving again.

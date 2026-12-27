@@ -354,6 +354,20 @@ else if (window.self !== window.top) document.body.classList.add("embedded");
     <h3><span data-i18n="devTableTitle"></span> <span class="count" id="devCount"></span></h3>
     <ul id="devList" class="devtable"></ul>
     <div class="hint" id="devSummary"></div>
+    <div id="drEditor" class="adv dr-editor" hidden>
+      <h3><span data-i18n="drTitle"></span> · <span id="drName"></span></h3>
+      <div class="hint" id="drDefault"></div><p class="hint" data-i18n="drHint"></p>
+      <ul id="drRows" class="dr-rules"></ul>
+      <div class="dr-controls">
+        <select id="drKind"><option value="domain" data-i18n="drDomain"></option><option value="preset" data-i18n="drPreset"></option></select>
+        <input id="drDomain" type="text" placeholder="example.com" autocomplete="off" />
+        <select id="drPreset" hidden></select>
+        <select id="drAction"><option value="tunnel" data-i18n="drTunnel"></option><option value="direct" data-i18n="drDirect"></option></select>
+        <button type="button" id="drAdd" data-i18n="drAdd"></button>
+      </div>
+      <p class="hint" id="drPresetHint" data-i18n="drPresetHint" hidden></p>
+      <div class="applybar"><button type="button" id="drSave" data-i18n="drSave"></button><button type="button" id="drClose" data-i18n="drClose"></button><div class="msg" id="drMsg"></div></div>
+    </div>
 
     <div class="applybar">
       <button type="button" id="devApplyBtn" data-i18n="apply"></button>

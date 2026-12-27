@@ -92,6 +92,7 @@ const I18N = {
     noEngines: "Ни nikki (VPN), ни zapret2 не установлены — управлять нечем. Поставь хотя бы один.",
     devHint: "Устройства выбираются по MAC-адресу — он не меняется при смене IP, в отличие от адреса, который не закреплён статическим DHCP-лизом. Отметь галочками нужные устройства и выбери режим для каждого движка, затем нажми «Применить» — изменения применяются одним разом.",
     devTableTitle: "Устройства",
+    drButton: "Правила", drTitle: "Индивидуальные правила", drHint: "Имеют приоритет над общими правилами. Остальной трафик устройства не меняется. IPv4, HTTP(S)/QUIC; локальная сеть напрямую.", drTunnel: "Через VPN", drDirect: "Напрямую", drDomain: "Домен", drPreset: "Доменный пресет", drAdd: "Добавить", drEmpty: "Нет индивидуальных правил", drJellyfin: "Jellyfin — Fanart / TMDB", drClose: "Закрыть", drSave: "Сохранить правила", drDomainHint: "example.com", drChoosePreset: "Выбрать пресет", drPresetHint: "Из пресета используются доменные списки, не географические категории и порты.", drDuplicate: "Такое правило уже есть", drInvalid: "Введи корректный домен", drDeviceDirect: "По умолчанию: напрямую", drDeviceGlobal: "По умолчанию: общие правила",
     nikkiModeTitle: "Режим VPN для устройств", z2ModeTitle: "Режим обхода DPI для устройств",
     modeExclude: "Исключать выбранные", modeOnly: "Пускать только выбранные",
     nikkiHintExclude: "Отмеченные устройства идут мимо VPN, напрямую.", nikkiHintOnly: "Через VPN идут только отмеченные устройства, остальные — напрямую.",
@@ -412,6 +413,7 @@ const I18N = {
     noEngines: "Neither nikki (VPN) nor zapret2 is installed — nothing to manage. Install at least one.",
     devHint: "Devices are picked by MAC address — it doesn't change when the IP does, unlike an address with no static DHCP lease. Check the devices you want and pick a mode for each engine, then hit Apply — changes take effect all at once.",
     devTableTitle: "Devices",
+    drButton: "Rules", drTitle: "Individual rules", drHint: "Override global rules. Other device traffic is unchanged. IPv4 HTTP(S)/QUIC; local network remains direct.", drTunnel: "Via VPN", drDirect: "Direct", drDomain: "Domain", drPreset: "Domain preset", drAdd: "Add", drEmpty: "No individual rules", drJellyfin: "Jellyfin — Fanart / TMDB", drClose: "Close", drSave: "Save rules", drDomainHint: "example.com", drChoosePreset: "Select preset", drPresetHint: "Presets use their domain lists, not geographic categories or ports.", drDuplicate: "Rule already exists", drInvalid: "Enter a valid domain", drDeviceDirect: "Default: direct", drDeviceGlobal: "Default: global rules",
     nikkiModeTitle: "VPN device mode", z2ModeTitle: "DPI-bypass device mode",
     modeExclude: "Exclude selected", modeOnly: "Allow only selected",
     nikkiHintExclude: "Checked devices bypass the VPN, going out directly.", nikkiHintOnly: "Only checked devices go through the VPN, everyone else goes direct.",
@@ -1198,7 +1200,8 @@ function devRow(d){
   li.innerHTML =
     '<span class="dom">' + escH(d.name || d.mac) + '<span class="meta">' + escH(d.mac + (d.ip ? " · " + d.ip : "")) + '</span></span>' +
     (CAPS.nikki ? '<label class="devchk"><input type="checkbox" data-eng="nikki" data-mac="' + escH(d.mac) + '"' + (d.nikki ? " checked" : "") + '><span>' + escH(t("engNikki")) + '</span></label>' : "") +
-    (CAPS.zapret2 ? '<label class="devchk"><input type="checkbox" data-eng="zapret2" data-mac="' + escH(d.mac) + '"' + (d.zapret2 ? " checked" : "") + '><span>' + escH(t("engZapret2")) + '</span></label>' : "");
+    (CAPS.zapret2 ? '<label class="devchk"><input type="checkbox" data-eng="zapret2" data-mac="' + escH(d.mac) + '"' + (d.zapret2 ? " checked" : "") + '><span>' + escH(t("engZapret2")) + '</span></label>' : "") +
+    (CAPS.nikki ? '<button type="button" class="adv dr-btn" data-device-rules="' + escH(d.mac) + '">' + escH(t("drButton")) + '</button>' : "");
   return li;
 }
 function updateHints(){
@@ -1239,6 +1242,52 @@ $("#devApplyBtn").addEventListener("click", async () => {
   hideOverlay();
   if (res && res.ok) { setMsg($("#devMsg"), t("done")); await loadDevices(); }
   else { setMsg($("#devMsg"), t("errP") + ((res && res.error) || "?"), false); btn.disabled = false; }
+});
+
+
+/* Per-device rules are edited separately from the whole-list checkbox draft. */
+let DR_DEVICE = null, DR_ROWS = [];
+function drRender(){
+  const ul=$("#drRows"); ul.innerHTML="";
+  if(!DR_ROWS.length){ const li=document.createElement("li"); li.className="hint"; li.textContent=t("drEmpty"); ul.appendChild(li); }
+  DR_ROWS.forEach((r,i)=>{
+    const li=document.createElement("li"); li.className="dr-rule";
+    const p=(PRESETS||[]).find(x=>x.id===r.value);
+    const label=r.kind==="preset" ? (r.value==="jellyfin"?t("drJellyfin"):(p?p.name:r.value)) : r.value;
+    const name=document.createElement("span"); name.textContent=label;
+    const select=document.createElement("select"); select.innerHTML='<option value="tunnel">'+escH(t("drTunnel"))+'</option><option value="direct">'+escH(t("drDirect"))+'</option>';
+    select.value=r.action; select.addEventListener("change",()=>{r.action=select.value;});
+    const remove=document.createElement("button"); remove.type="button"; remove.textContent="×"; remove.setAttribute("aria-label","Remove"); remove.addEventListener("click",()=>{DR_ROWS.splice(i,1);drRender();});
+    li.append(name,select,remove);ul.appendChild(li);
+  });
+}
+function drPresetOptions(){
+  const select=$("#drPreset"); select.innerHTML='<option value="">'+escH(t("drChoosePreset"))+'</option><option value="jellyfin">'+escH(t("drJellyfin"))+'</option>';
+  (PRESETS||[]).filter(p=>p.id!=="jellyfin"&&Array.isArray(p.domains)&&p.domains.length).forEach(p=>{const o=document.createElement("option");o.value=p.id;o.textContent=p.name||p.id;select.appendChild(o);});
+}
+async function drOpen(d){
+  DR_DEVICE=d; DR_ROWS=[]; $("#drName").textContent=d.name||d.mac;
+  const direct=$("#nikkiMode").value==="exclude" ? d.nikki : !d.nikki;
+  $("#drDefault").textContent=t(direct?"drDeviceDirect":"drDeviceGlobal");
+  $("#drMsg").textContent=""; $("#drDomain").value="";
+  drPresetOptions(); $("#drEditor").hidden=false; drRender();
+  const r=await api("devrouteget",{mac:d.mac});
+  if(DR_DEVICE!==d)return;
+  if(r&&r.ok){DR_ROWS=r.rules||[];drRender();} else setMsg($("#drMsg"),t("errP")+(r.error||"?"),false);
+  if(!PRESETS.length){try{PRESETS=await (await fetch("?api=presets")).json();}catch(e){} if(DR_DEVICE===d)drPresetOptions();}
+  $("#drEditor").scrollIntoView({block:"nearest",behavior:"smooth"});
+}
+$("#devList").addEventListener("click",e=>{const b=e.target.closest("[data-device-rules]");if(!b)return;if(devDirty()){setMsg($("#devMsg"),t("devUnsaved"),false);return;}const d=DEVROWS.find(x=>x.mac===b.dataset.deviceRules);if(d)drOpen(d);});
+$("#drKind").addEventListener("change",()=>{const p=$("#drKind").value==="preset";$("#drDomain").hidden=p;$("#drPreset").hidden=!p;$("#drPresetHint").hidden=!p;});
+$("#drAdd").addEventListener("click",()=>{const kind=$("#drKind").value;const value=(kind==="preset"?$("#drPreset").value:$("#drDomain").value.trim().toLowerCase());
+  if(!value||(kind==="domain"&&!/^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*$/.test(value))){setMsg($("#drMsg"),t("drInvalid"),false);return;}
+  if(DR_ROWS.some(r=>r.kind===kind&&r.value===value)){setMsg($("#drMsg"),t("drDuplicate"),false);return;}
+  DR_ROWS.push({kind,value,action:$("#drAction").value});$("#drDomain").value="";drRender();
+});
+$("#drClose").addEventListener("click",()=>{DR_DEVICE=null;$("#drEditor").hidden=true;});
+$("#drSave").addEventListener("click",async()=>{if(!DR_DEVICE)return;const btn=$("#drSave");btn.disabled=true;setMsg($("#drMsg"),t("applying"));
+  const r=await api("devroutesave",{mac:DR_DEVICE.mac,entries:DR_ROWS.map(x=>[x.action,x.kind,x.value].join("|")).join(" ")});
+  btn.disabled=false;if(r&&r.ok){setMsg($("#drMsg"),t("done"));}else setMsg($("#drMsg"),t("errP")+(r.error||"?"),false);
 });
 
 /* ---------- combine capability gating (nikki / zapret2 present?) ---------- */

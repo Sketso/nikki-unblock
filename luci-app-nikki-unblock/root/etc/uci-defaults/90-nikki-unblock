@@ -418,6 +418,14 @@ if [ -n "$_nu_now" ]; then
 	uci -q commit nikki-unblock
 fi
 
+# Preserve individual routing after package upgrades/restored UCI configurations.
+if uci -q show nikki-unblock | grep -q '=device_route$'; then
+    grep -q 'nikki-unblock devroute-refresh' /etc/crontabs/root 2>/dev/null || {
+        echo '* * * * * /www/cgi-bin/nikki-unblock devroute-refresh >/dev/null 2>&1' >> /etc/crontabs/root
+        /etc/init.d/cron reload >/dev/null 2>&1
+    }
+fi
+
 # Refresh the LuCI menu/index cache so the new entry shows up.
 rm -f /tmp/luci-indexcache* 2>/dev/null
 rm -rf /tmp/luci-modulecache 2>/dev/null
