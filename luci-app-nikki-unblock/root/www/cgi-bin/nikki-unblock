@@ -2222,6 +2222,267 @@ nikki_acl_rebuild() {
 	done
 }
 
+
+# Per-device overrides. MAC selects the client at the firewall; the current IPv4
+# address selects that client in Mihomo's domain rules. Shared CDN addresses may
+# be intercepted but never force an unrelated hostname into the VPN: sniffed
+# domain rules precede a DIRECT fallback for clients excluded from Nikki.
+DR_TABLE=nipret_devroute
+DR_DNS=/tmp/nipret-device-routes.dns
+DR_PLAN=/tmp/nipret-device-routes.plan
+DR_RULEPLAN=/tmp/nipret-device-routes.rules
+DR_LOCK=/tmp/nipret-device-routes.lock
+DR_JELLYFIN='fanart.tv assets.fanart.tv api.fanart.tv tmdb.org image.tmdb.org themoviedb.org api.themoviedb.org'
+dr_section() { printf 'devroute_%s' "$(printf '%s' "$1" | tr -d ':')"; }
+dr_sections() { uci -q show nikki-unblock | sed -n 's/^nikki-unblock\.\(devroute_[0-9a-f]*\)=device_route$/\1/p'; }
+dr_valid_domain() { [ "${#1}" -le 253 ] && printf '%s\n' "$1" | grep -Eq '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$'; }
+dr_default_direct() {
+  local mode sel
+  mode=$(nikki_device_mode); sel=$(nikki_acl_selected_macs | tr '\n' ' ')
+  case " $sel " in *" $1 "*) [ "$mode" = exclude ] ;; *) [ "$mode" = only ] ;; esac
+}
+dr_valid_ip() { case "$1" in *[!0-9.]*|''|*.*.*.*.*) return 1;; esac; in_lan "$1"; }
+dr_current_ips() { # A device may have more than one IPv4 on the same MAC.
+  local a
+  { awk -v m="$1" 'tolower($2)==m {print $3}' /tmp/dhcp.leases 2>/dev/null
+    ip -4 neigh show 2>/dev/null | awk -v m="$1" 'tolower($5)==m && $NF!="FAILED" { print $1 }'
+  } | sort -u | while read -r a; do
+    dr_valid_ip "$a" || continue
+    # Do not keep a stale neighbour if DHCP has already assigned its IP to another MAC.
+    if [ -r /tmp/dhcp.leases ]; then awk -v ip="$a" -v m="$1" '$3==ip && tolower($2)!=m { bad=1 } END { exit bad }' /tmp/dhcp.leases 2>/dev/null || continue; fi
+    # Static reservations also identify separately managed virtual/secondary clients.
+    # The physical NIC can answer ARP for them; do not override the reserved identity.
+    uci -q show dhcp | awk -F= -v ip="$a" -v m="$1" '
+      { k=$1; v=$2; gsub(/\047/,"",v); if (k ~ /\.mac$/) {sub(/\.mac$/,"",k);mac[k]=tolower(v)} else if(k ~ /\.ip$/) {sub(/\.ip$/,"",k);addr[k]=v} }
+      END {for(k in addr)if(addr[k]==ip && mac[k]!="" && index(" " mac[k] " "," " m " ")==0)exit 1}' || continue
+    printf '%s\n' "$a"
+  done
+}
+dr_rules_json() {
+  local sec v sep=''
+  sec=$(dr_section "$1")
+  printf '{"ok":true,"rules":['
+  for v in $(uci -q get "nikki-unblock.$sec.entries"); do
+    printf '%s{"action":"%s","kind":"%s","value":"%s"}' "$sep" "${v%%|*}" "$(printf '%s' "$v" | cut -d'|' -f2)" "$(printf '%s' "$v" | cut -d'|' -f3)"; sep=,
+  done
+  printf ']}'
+}
+# Expand a selected domain-list preset server-side, including the built-in Jellyfin group.
+# Geo-only/port-only presets cannot be expressed as domain exceptions and are not offered.
+dr_expand() {
+  local kind="$1" val="$2" idx l out
+  if [ "$kind" = domain ]; then dr_valid_domain "$val" && printf '%s\n' "$val"; return; fi
+  [ "$kind" = preset ] || return 1
+  [ "$val" = jellyfin ] && { printf '%s\n' $DR_JELLYFIN; return; }
+  case "$val" in ''|*[!a-z0-9_-]*) return 1;; esac
+  idx=$(applist_index); preset_fields "$val" "$idx" || return 1
+  [ -n "$PF_LISTS" ] || return 1
+  for l in $PF_LISTS; do
+    out=$(applist_domains "$l"); [ -n "$out" ] || return 1
+    printf '%s\n' "$out"
+  done
+}
+# Keep a deterministic rule plan. Rule entries are separate from regular preset
+# ownership, and are not surfaced as mutable global domain rules.
+dr_make_plan() {
+  local sec mac ip suffix d v action mode target
+  target=$(default_rule_node)
+  for sec in $(dr_sections); do
+    mac=$(uci -q get "nikki-unblock.$sec.mac"); valid_mac "$mac" || continue
+    suffix=$(printf '%s' "$mac" | tr -d ':')
+    mode=normal; dr_default_direct "$mac" && mode=direct
+    for ip in $(dr_current_ips "$mac"); do
+      for v in $(uci -q get "nikki-unblock.$sec.domains"); do
+        action=${v%%|*}; d=${v#*|}; dr_valid_domain "$d" || continue
+        case "$action" in tunnel|direct) printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$mac" "$ip" "$suffix" "$action" "$d" "$mode";; esac
+      done
+    done
+  done | sort -u
+}
+dr_mihomo_plan() {
+  # More specific domains precede suffixes, DIRECT wins exact ties. Fallback
+  # only for excluded devices that need selective interception. All other clients
+  # continue into the existing rules, never into this fallback.
+  awk -F'\t' '{ print length($5) "\t" $0 }' "$1" | sort -rn -k1,1 | cut -f2- | awk -F'\t' -v target="$(default_rule_node)" '
+    !seen[$2 SUBSEP $5]++ { printf "AND\t((SRC-IP-CIDR,%s/32),(DOMAIN-SUFFIX,%s))\t%s\n", $2,$5,($4=="direct"?"DIRECT":target) }
+    $6=="direct" && $4=="tunnel" { fallback[$2]=1 }
+    END { for (ip in fallback) printf "SRC-IP-CIDR\t%s/32\tDIRECT\n",ip }
+  '
+}
+dr_update_rules() {
+  local plan="$1" old sec i=0 typ match node batch
+  old=$(uci -q show nikki | sed -n 's/^nikki\.\(nipret_dr_[0-9]*\)=rule$/\1/p')
+  [ "$(printf '%s\n' "$old" | grep -c .)" = "$(wc -l < "$plan" | tr -d ' ')" ] && cmp -s "$plan" "$DR_RULEPLAN" && return 0
+  batch=$(mktemp /tmp/nipret-dr-batch.XXXXXX) || return 1
+  for sec in $old; do printf 'delete nikki.%s\n' "$sec"; done > "$batch"
+  while IFS=$(printf '\t') read -r typ match node; do
+    [ -n "$typ" ] || continue
+    sec="nipret_dr_$i"; i=$((i + 1))
+    printf "set nikki.%s=rule\nset nikki.%s.enabled=1\nset nikki.%s.type='%s'\nset nikki.%s.matcher='%s'\nset nikki.%s.node='%s'\nset nikki.%s.src='__device_route'\nreorder nikki.%s=%s\n" "$sec" "$sec" "$sec" "$typ" "$sec" "$match" "$sec" "$node" "$sec" "$sec" "$((i - 1))" >> "$batch"
+  done < "$plan"
+  uci -q batch < "$batch" >/dev/null || { rm -f "$batch"; uci -q revert nikki; return 1; }
+  rm -f "$batch"
+  if pgrep -f /usr/bin/mihomo >/dev/null 2>&1; then
+    _hot_rules || { uci -q revert nikki; return 1; }
+  fi
+  uci commit nikki || return 1
+  cp "$plan" "$DR_RULEPLAN"
+}
+dr_nft() {
+  local plan="$1" file="$2" active="$3" port mark mask inv
+  port=$(awk '/^redir-port:/{print $2;exit}' /etc/nikki/run/config.yaml 2>/dev/null); case "$port" in ''|*[!0-9]*) port=7891;; esac
+  # Separate table deliberately survives a Nikki reload. Its NAT rule only
+  # selects explicit tunnel candidates from the selected MAC+IPv4. No other
+  # LAN traffic or local destinations are affected. DNS sets are seeded again
+  # when changed; future suffix queries maintain them via dnsmasq.
+  if nft list table inet "$DR_TABLE" >/dev/null 2>&1; then printf 'delete table inet %s\n' "$DR_TABLE"; fi > "$file"
+  printf 'add table inet %s\n' "$DR_TABLE" >> "$file"
+  awk -F'\t' '$4=="tunnel" && !seen[$3]++ {print $3}' "$plan" | while read -r suffix; do
+    printf 'add set inet %s d_%s { type ipv4_addr; flags timeout; timeout 2h; }\n' "$DR_TABLE" "$suffix"
+  done >> "$file"
+  printf 'add chain inet %s prerouting { type nat hook prerouting priority -102; policy accept; }\n' "$DR_TABLE" >> "$file"
+  [ "$active" = 1 ] || return 0
+  awk -F'\t' '$4=="tunnel" && !seen[$3 SUBSEP $2]++ { print $1 " " $2 " " $3 }' "$plan" | while read -r mac ip suffix; do
+    printf 'add rule inet %s prerouting iifname "br-lan" ether saddr %s ip saddr %s ip daddr != { 0.0.0.0/8, 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 } fib daddr type unicast ip daddr @d_%s tcp dport { 80, 443, 8080, 8443 } counter redirect to :%s\n' "$DR_TABLE" "$mac" "$ip" "$suffix" "$port"
+  done >> "$file"
+  # QUIC for the same DNS targets uses Nikki's existing TUN routing mark.
+  # Never mark if TUN/IPv4 is disabled; avoid touching any other UDP traffic.
+  if [ "$(uci -q get nikki.proxy.udp_mode)" = tun ] && [ "$(uci -q get nikki.proxy.ipv4_proxy)" = 1 ]; then
+    mark=$(uci -q get nikki.routing.tun_fw_mark); mask=$(uci -q get nikki.routing.tun_fw_mask)
+    case "$mark:$mask" in 0x[0-9a-fA-F]*:0x[0-9a-fA-F]*)
+      inv=$(printf '0x%x' "$((0xffffffff ^ mask))")
+      printf 'add chain inet %s quic { type filter hook prerouting priority -151; policy accept; }\n' "$DR_TABLE" >> "$file"
+      awk -F'\t' '$4=="tunnel" && !seen[$3 SUBSEP $2]++ {print $1 " " $2 " " $3}' "$plan" | while read -r mac ip suffix; do
+        printf 'add rule inet %s quic iifname "br-lan" ether saddr %s ip saddr %s ip daddr != { 0.0.0.0/8, 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 } fib daddr type unicast ip daddr @d_%s udp dport { 443, 8443 } counter meta mark set meta mark & %s | %s\n' "$DR_TABLE" "$mac" "$ip" "$suffix" "$inv" "$mark"
+      done >> "$file"
+      ;;
+    esac
+  fi
+}
+dr_dns() {
+  local plan="$1" file="$2"
+  awk -F'\t' '$4=="tunnel" { key=$5 SUBSEP $3; if(!seen[key]++){sets[$5]=sets[$5] " d_" $3} } END {for(d in sets) print d sets[d]}' "$plan" | sort > "$file"
+}
+# OpenWrt jails dnsmasq; adding a conf-file outside its mount list breaks DNS.
+# Use native DHCP UCI ipset sections (dnsmasq emits only nftset on nft builds).
+dr_dns_apply() {
+  local file="$1" batch sec d ipsets n=0 set
+  batch=$(mktemp /tmp/nipret-dr-dns.XXXXXX) || return 1
+  for sec in $(uci -q show dhcp | sed -n 's/^dhcp\.\(nipret_dr_dns_[0-9]*\)=ipset$/\1/p'); do printf 'delete dhcp.%s\n' "$sec"; done > "$batch"
+  while read -r d ipsets; do
+    [ -n "$d" ] || continue
+    sec="nipret_dr_dns_$n"; n=$((n+1))
+    printf "set dhcp.%s=ipset\nset dhcp.%s.table='nipret_devroute'\nset dhcp.%s.table_family='inet'\nset dhcp.%s.family='4'\nadd_list dhcp.%s.domain='%s'\n" "$sec" "$sec" "$sec" "$sec" "$sec" "$d" >> "$batch"
+    for set in $ipsets; do printf "add_list dhcp.%s.name='%s'\n" "$sec" "$set" >> "$batch"; done
+  done < "$file"
+  uci -q batch < "$batch" >/dev/null || { rm -f "$batch"; return 1; }
+  rm -f "$batch"; uci commit dhcp || return 1
+  cp "$file" "$DR_DNS"
+}
+dr_refresh_locked() {
+  local work plan active=0 oldstate dnschange=0
+  [ -z "$(uci changes nikki)$(uci changes dhcp)" ] || return 1
+  work=$(mktemp -d /tmp/nipret-dr.XXXXXX) || return 1
+  plan="$work/plan"; dr_make_plan > "$plan"
+  dr_mihomo_plan "$plan" > "$work/rules"
+  if ! dr_update_rules "$work/rules"; then rm -rf "$work"; return 1; fi
+  if pgrep -f /usr/bin/mihomo >/dev/null 2>&1 && nft list chain inet nikki lan_redirect >/dev/null 2>&1 && [ "$(uci -q get nikki.proxy.tcp_mode)" = redirect ] && [ "$(uci -q get nikki.proxy.ipv4_proxy)" = 1 ]; then active=1; fi
+  printf '%s\n' "$active" > "$work/active"
+  if ! cmp -s "$plan" "$DR_PLAN" || ! cmp -s "$work/active" "$DR_PLAN.active" || ! nft list table inet "$DR_TABLE" >/dev/null 2>&1; then
+    dr_nft "$plan" "$work/nft" "$active"
+    nft -c -f "$work/nft" && nft -f "$work/nft" || { rm -rf "$work"; return 1; }
+    cp "$plan" "$DR_PLAN"; cp "$work/active" "$DR_PLAN.active"
+    dnschange=1
+  fi
+  dr_dns "$plan" "$work/dns"
+  if ! cmp -s "$work/dns" "$DR_DNS"; then
+    dr_dns_apply "$work/dns" || { rm -rf "$work"; return 1; }; dnschange=1
+  fi
+  if [ "$dnschange" = 1 ]; then
+    /etc/init.d/dnsmasq reload >/dev/null 2>&1 || { rm -rf "$work"; return 1; }
+    # Confirm the existing DNS listener survived changing its configuration.
+    local tries=0
+    until nslookup localhost 127.0.0.1 >/dev/null 2>&1; do tries=$((tries+1)); [ "$tries" -lt 4 ] || { rm -rf "$work"; return 1; }; sleep 1; done
+  fi
+  # Prime exact entries periodically, without blocking CGI or using deleted scratch files.
+  local now last
+  now=$(date +%s); last=$(cat "$DR_PLAN.seed" 2>/dev/null || echo 0)
+  if [ "$dnschange" = 1 ] || [ $((now-last)) -ge 300 ]; then
+    printf '%s\n' "$now" > "$DR_PLAN.seed"
+    # A bounded synchronous seed for the first 16 entries makes a small preset
+    # usable as soon as Save returns; larger lists learn via DNS and the rest
+    # are primed in the background. BusyBox does not ship a timeout applet here.
+    if [ "$dnschange" = 1 ]; then
+      ( for d in $(awk -F'\t' '$4=="tunnel" && !s[$5]++{print $5}' "$DR_PLAN" | head -16); do nslookup -type=a -timeout=2 -retry=1 "$d" 127.0.0.1 >/dev/null 2>&1 & done; wait ) </dev/null >/dev/null 2>&1
+    fi
+    ( awk -F'\t' '$4=="tunnel" && !s[$5]++{print $5}' "$DR_PLAN" | while read -r d; do nslookup -type=a -timeout=2 -retry=1 "$d" 127.0.0.1 >/dev/null 2>&1; done ) </dev/null >/dev/null 2>&1 &
+  fi
+  rm -rf "$work"
+}
+dr_refresh() {
+  # Avoid two refreshes writing the same generated UCI sections or nft table.
+  if ! mkdir "$DR_LOCK" 2>/dev/null; then
+    local owner; owner=$(cat "$DR_LOCK/pid" 2>/dev/null)
+    case "$owner" in ''|*[!0-9]*) return 1;; *) kill -0 "$owner" 2>/dev/null && return 1;; esac
+    rm -f "$DR_LOCK/pid"; rmdir "$DR_LOCK" 2>/dev/null; mkdir "$DR_LOCK" 2>/dev/null || return 1
+  fi
+  echo $$ > "$DR_LOCK/pid"
+  ( trap 'rm -f "$DR_LOCK/pid"; rmdir "$DR_LOCK" 2>/dev/null' EXIT; dr_refresh_locked )
+}
+dr_save() {
+  local mac="$1" entries="$2" sec row a kind val exp tmp count=0 d valid
+  set -f
+  valid_mac "$mac" || return 1
+  [ -z "$(uci changes nikki-unblock)$(uci changes nikki)$(uci changes dhcp)" ] || return 1
+  # Empty entries = remove all overrides. Validate/expand completely before UCI edits.
+  tmp=$(mktemp /tmp/nipret-dr-save.XXXXXX) || return 1
+  : > "$tmp.entries"; : > "$tmp.domains"
+  for row in $entries; do
+    a=${row%%|*}; kind=$(printf '%s' "$row" | cut -d'|' -f2); val=$(printf '%s' "$row" | cut -d'|' -f3)
+    case "$a:$kind" in tunnel:domain|direct:domain|tunnel:preset|direct:preset) ;; *) rm -f "$tmp" "$tmp.entries" "$tmp.domains" "$tmp.sorted"; return 1;; esac
+    exp=$(dr_expand "$kind" "$val") || { rm -f "$tmp" "$tmp.entries" "$tmp.domains" "$tmp.sorted"; return 1; }
+    [ -n "$exp" ] || { rm -f "$tmp" "$tmp.entries" "$tmp.domains" "$tmp.sorted"; return 1; }
+    printf '%s\n' "$row" >> "$tmp.entries"
+    valid=0
+    for d in $exp; do
+      case "$d" in \*.*) d=${d#\*.} ;; esac
+      if dr_valid_domain "$d"; then printf '%s|%s\n' "$a" "$d" >> "$tmp.domains"; valid=1; fi
+    done
+    [ "$valid" = 1 ] || { rm -f "$tmp" "$tmp.entries" "$tmp.domains" "$tmp.sorted"; return 1; }
+    count=$((count+1)); [ "$count" -le 64 ] || { rm -f "$tmp" "$tmp.entries" "$tmp.domains" "$tmp.sorted"; return 1; }
+  done
+  set +f
+  sort -u "$tmp.domains" > "$tmp.sorted" && mv "$tmp.sorted" "$tmp.domains"
+  # Conflicting actions for the exact same domain are rejected, not silently chosen.
+  if awk -F'|' '{if(s[$2] && s[$2]!=$1)exit 1;s[$2]=$1}' "$tmp.domains"; then :; else rm -f "$tmp" "$tmp.entries" "$tmp.domains" "$tmp.sorted"; return 1; fi
+  [ "$(wc -l < "$tmp.domains")" -le 512 ] || { rm -f "$tmp" "$tmp.entries" "$tmp.domains" "$tmp.sorted"; return 1; }
+  sec=$(dr_section "$mac")
+  uci -q delete "nikki-unblock.$sec" 2>/dev/null
+  if [ -s "$tmp.entries" ]; then
+    uci set "nikki-unblock.$sec=device_route"; uci set "nikki-unblock.$sec.mac=$mac"
+    while read -r row; do uci add_list "nikki-unblock.$sec.entries=$row"; done < "$tmp.entries"
+    while read -r row; do uci add_list "nikki-unblock.$sec.domains=$row"; done < "$tmp.domains"
+  fi
+  # Apply and check before committing the desired settings. On failure roll back.
+  if ! dr_refresh; then
+    uci -q revert nikki-unblock
+    rm -f "$DR_PLAN" "$DR_PLAN.active" "$DR_RULEPLAN" "$DR_DNS"
+    dr_refresh >/dev/null 2>&1    # restore the previous compiled rules after a failed apply
+    rm -f "$tmp" "$tmp.entries" "$tmp.domains" "$tmp.sorted"; return 1
+  fi
+  uci commit nikki-unblock
+  if [ -n "$(dr_sections)" ]; then
+    grep -q 'nikki-unblock devroute-refresh' /etc/crontabs/root 2>/dev/null || {
+      echo '* * * * * /www/cgi-bin/nikki-unblock devroute-refresh >/dev/null 2>&1' >> /etc/crontabs/root
+      /etc/init.d/cron reload >/dev/null 2>&1
+    }
+  else
+    sed -i '/nikki-unblock devroute-refresh/d' /etc/crontabs/root 2>/dev/null
+    /etc/init.d/cron reload >/dev/null 2>&1
+  fi
+  rm -f "$tmp" "$tmp.entries" "$tmp.domains" "$tmp.sorted"
+}
+
 # ---- per-client zapret2 bypass (keep a device's traffic OFF — or, in 'only' mode, ON — the desync) -
 # zapret2 CANNOT filter by client on its own: its queue hook sits at postrouting srcnat+1 — AFTER NAT —
 # so every LAN source IP is already rewritten to the WAN address by then, and MODE_FILTER=hostlist means
@@ -3247,6 +3508,9 @@ purge_run() {   # $1 = "zapret2" to also remove /opt/zapret2 (nikki is never tou
 	_plog "removing zapret2 bypass hook + nft marks"
 	rm -f "$Z2_BYPASS_HOOK" 2>/dev/null
 	nft delete table inet nipret_bypass 2>/dev/null
+    nft delete table inet "$DR_TABLE" 2>/dev/null
+    for _ds in $(uci -q show dhcp | sed -n 's/^dhcp\.\(nipret_dr_dns_[0-9]*\)=ipset$/\1/p'); do uci -q delete "dhcp.$_ds"; done
+    uci commit dhcp; /etc/init.d/dnsmasq reload >/dev/null 2>&1
 
 	# 3) revert nikki (mihomo) routing to pre-Nipret.
 	_plog "reverting nikki routing config"
@@ -3805,6 +4069,7 @@ nodes_json() {
 }
 
 # cron / CLI entry: `nikki-unblock sync`
+[ "$1" = "devroute-refresh" ] && { dr_refresh; exit $?; }
 [ "$1" = "sync" ] && { sync_all; exit 0; }
 # CLI: rebuild the managed exit-group mixin (used by post-install to create UNBLOCK once)
 [ "$1" = "regen" ] && { regen_mixin; exit 0; }
@@ -4180,6 +4445,7 @@ if [ "$REQUEST_METHOD" = "POST" ]; then
 			*) json_header; printf '{"ok":false,"error":"bad op"}'; exit 0 ;;
 		esac
 		case "$op" in start|stop|restart) sleep 3 ;; esac
+        [ -n "$(dr_sections)" ] && dr_refresh >/dev/null 2>&1
 		running=0; pgrep -f /usr/bin/mihomo >/dev/null 2>&1 && running=1
 		booten=0; /etc/init.d/nikki enabled 2>/dev/null && booten=1
 		json_header; printf '{"ok":true,"running":%d,"boot":%d}' "$running" "$booten"; exit 0
@@ -4313,6 +4579,15 @@ if [ "$REQUEST_METHOD" = "POST" ]; then
 		json_header; printf '{"ok":true}'; exit 0
 
 		;;
+	devrouteget)
+        mac=$(clean_mac "$(get_param mac)"); json_header
+        valid_mac "$mac" && dr_rules_json "$mac" || printf '{"ok":false,"error":"bad device"}'
+        exit 0 ;;
+    devroutesave)
+        mac=$(clean_mac "$(get_param mac)"); entries=$(get_param entries)
+        json_header
+        if dr_save "$mac" "$entries"; then printf '{"ok":true}'; else printf '{"ok":false,"error":"invalid rules or apply failed"}'; fi
+        exit 0 ;;
 	devicesapply)
 		# One request commits everything on the merged devices tab at once (both modes, both engines'
 		# full checkbox state) — the panel builds one working copy client-side and sends it as a whole,
@@ -4333,6 +4608,7 @@ if [ "$REQUEST_METHOD" = "POST" ]; then
 			nikki_acl_apply_mode "$nmode"
 			nikki_acl_fix_order
 			uci commit nikki; apply_nikki
+			[ -n "$(dr_sections)" ] && dr_refresh
 		fi
 		if zapret2_present; then
 			uci -q delete nikki-unblock.config.z2_bypass_mac 2>/dev/null
